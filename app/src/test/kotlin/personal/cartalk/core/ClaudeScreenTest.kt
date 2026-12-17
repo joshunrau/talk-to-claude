@@ -82,6 +82,21 @@ class ClaudeScreenTest {
         assertNull(ClaudeScreen.bannerButton(text))
     }
 
+    @Test fun `a nested Dismiss label and different pause wording still identify the banner`() {
+        val text = UiNode("Paused while another app uses audio. Tap to resume.", right = 600, bottom = 100)
+        val dismiss = UiNode(clickable = true).add(UiNode(label = "Dismiss"))
+        val card = UiNode(clickable = true, right = 800, bottom = 140).add(text).add(dismiss)
+        root.add(sheet().add(card))
+        assertSame(text, screen.banner)
+        assertSame(card, ClaudeScreen.bannerButton(text))
+    }
+
+    @Test fun `a Dismiss elsewhere on the voice sheet cannot authenticate a chat quote`() {
+        val quote = UiNode(BANNER, clickable = true, right = 700, bottom = 100)
+        root.add(sheet().add(quote).add(UiNode(label = "Dismiss")))
+        assertNull(screen.banner)
+    }
+
     @Test fun `a gesture needs a target with its center on screen`() {
         val banner = UiNode(BANNER, left = 50, top = -135, right = 410, bottom = 15)
         assertFalse(banner.canTouch(1080, 2424))
@@ -115,6 +130,19 @@ class ClaudeScreenTest {
         root.add(UiNode(clickable = true).add(UiNode(label = "Voice model: private suffix")))
         root.add(UiNode(clickable = true).add(UiNode(label = "Attach")))
         assertReportIsClean()
+    }
+
+    @Test fun `the report includes nonclickable markers and strips variable voice labels`() {
+        root.add(UiNode(label = "Ask Claude"))
+        root.add(UiNode(label = "Incognito chat"))
+        root.add(UiNode(label = "Voice model: private"))
+        root.add(UiNode(label = "Mute Claude’s private suffix", clickable = true))
+        root.add(UiNode(label = "Unmute Claude’s private suffix", clickable = true))
+        val report = screen.describeButtons()
+        for (marker in listOf("New chat: true", "Ask Claude", "Incognito chat", "Voice model", "Mute Claude", "Unmute Claude")) {
+            assertTrue(report, marker in report)
+        }
+        assertFalse(report, "private" in report)
     }
 
     private fun assertReportIsClean() {

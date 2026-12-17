@@ -6,12 +6,7 @@ import java.util.Locale
 class ClaudeScreen(roots: List<UiNode> = emptyList()) {
     private val all = roots.flatMap { it.all() }
     private val voiceWindows by lazy {
-        roots.filter { root ->
-            root.all().any { node ->
-                val label = clean(node.label).replace('\u2019', '\'')
-                label == "audio output" || VOICE_MODE_ONLY.any(label::startsWith)
-            }
-        }
+        roots.filter { root -> root.all().any { voiceControl(clean(it.label)) != null } }
     }
 
     /** Claude isn't on the phone's screen. */
@@ -31,7 +26,7 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
             .filter { it.width > 0 && it.height > 0 && (isBanner(it.text) || isBanner(it.label)) }
             .filter { text ->
                 text.andParents().take(5).takeWhile { it.height <= text.height * 3 }
-                    .any { card -> card.children.any { clean(it.label) == "dismiss" } }
+                    .any { card -> card.all().any { clean(it.label) == "dismiss" } }
             }
             .minByOrNull { it.area }
     }
@@ -46,13 +41,13 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
     val voiceOpen get() = voiceWindows.isNotEmpty()
 
     /** Only fixed control names may reach the report or Android log. Labels can contain chat titles. */
-    fun describeButtons(): String =
-        all.filter { it.clickable }
-            .joinToString("") { node ->
-                val name = node.controlName() ?: "(unknown)"
-                "  [${node.left},${node.top} ${node.width}x${node.height}] $name\n"
-            }
-            .ifEmpty { "  (nothing pressable visible)\n" }
+    fun describeButtons(): String = buildString {
+        appendLine("  New chat: ${newChat != null}, voice: $voiceOpen, resume banner: ${banner != null}")
+        for (node in all) {
+            val name = node.controlName() ?: if (node.clickable) "(unknown)" else continue
+            appendLine("  [${node.left},${node.top} ${node.width}x${node.height}] $name")
+        }
+    }
 
     private fun lowest(names: Set<String>): UiNode? =
         all.filter { clean(it.label) in names || clean(it.text) in names }
@@ -68,7 +63,14 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
             "end conversation", "end chat", "exit", "exit voice mode", "leave voice mode", "close voice mode",
             "close voice", "close",
         )
-        private val VOICE_MODE_ONLY = listOf("voice model", "mute claude", "unmute claude")
+        // The suffix can include the selected model or other variable text. Never log it.
+        private fun voiceControl(label: String): String? = when {
+            label == "audio output" -> "Audio output"
+            label.startsWith("voice model") -> "Voice model"
+            label.startsWith("mute claude") -> "Mute Claude"
+            label.startsWith("unmute claude") -> "Unmute Claude"
+            else -> null
+        }
 
         /**
          * The element to press for the banner, or null to touch the banner's own text instead. A clickable parent
@@ -78,23 +80,30 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
             banner.andParents().take(5)
                 .firstOrNull { it.clickable && it.enabled && it.height <= maxOf(banner.height * 3, 1) }
 
-        private fun isBanner(s: String) =
-            clean(s).removeSuffix(".") == "paused while another app is using audio. tap to resume"
+        private fun isBanner(s: String): Boolean {
+            val text = clean(s)
+            return text.length <= 90 && "tap to resume" in text && ("paused" in text || "audio" in text)
+        }
 
         private val whitespace = Regex("\\s+")
         private fun clean(s: String) = s.trim().lowercase(Locale.ROOT).replace(whitespace, " ")
 
         private val UiNode.area get() = width.toLong() * height
 
-        private fun UiNode.controlName(depth: Int = 0): String? = when (clean(label)) {
+        private fun UiNode.controlName(): String? = when (val name = clean(label)) {
             in VOICE -> "Voice mode"
             in END -> "End"
             "attach" -> "Attach"
             "microphone" -> "Microphone"
             "dismiss" -> "Dismiss"
-            "audio output" -> "Audio output"
-            "" -> if (depth < 4) children.firstNotNullOfOrNull { it.controlName(depth + 1) } else null
-            else -> null
+            "ask claude" -> "Ask Claude"
+            "incognito chat" -> "Incognito chat"
+            "settings" -> "Settings"
+            "add files and more" -> "Add files and more"
+            "copy message" -> "Copy message"
+            "good response" -> "Good response"
+            "bad response" -> "Bad response"
+            else -> voiceControl(name)
         }
     }
 }
