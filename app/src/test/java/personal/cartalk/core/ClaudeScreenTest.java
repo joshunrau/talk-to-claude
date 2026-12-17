@@ -67,13 +67,23 @@ public class ClaudeScreenTest {
         assertNotNull(screen().endButton());
     }
 
-    @Test public void reportLeavesChatTextOutOutsideVoiceMode() {
-        root.add(node("something private", "", true, 54, 500, 1026, 700));
+    @Test public void reportNeverContainsChatText() {
+        UiNode bubble = node("", "", true, 95, 404, 1080, 531);
+        bubble.add(node("something private", "", false, 120, 420, 900, 500));
+        root.add(bubble);
+        root.add(node("private too", "", true, 54, 600, 1026, 700));
         root.add(node("", "Attach", true, 60, 2200, 180, 2320));
+        assertReportIsClean();
 
+        root.add(node("", "Mute Claude\u2019s voice", true, 759, 2197, 885, 2323));
+        assertTrue(screen().voiceOpen());
+        assertReportIsClean();
+    }
+
+    private void assertReportIsClean() {
         String report = screen().describeButtons();
-        assertFalse(report.contains("private"));
-        assertTrue(report.contains("Attach"));
+        assertFalse(report, report.contains("private"));
+        assertTrue(report, report.contains("Attach"));
     }
 
     private ClaudeScreen screen() { return new ClaudeScreen(Collections.singletonList(root)); }

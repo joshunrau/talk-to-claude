@@ -53,12 +53,9 @@ public class ResumePolicyTest {
         assertEquals(0, tapsDuring(60_000));
     }
 
-    @Test public void pausesMusicThatWasAlreadyPlaying() {
+    @Test public void musicThatWasAlreadyPlayingDoesNotStopThePress() {
         music = true;
-        assertEquals(Action.PAUSE_MUSIC, banner());
-        assertEquals(Action.NONE, banner());
-        now += ResumePolicy.MUSIC_RETRY;
-        assertEquals(Action.PAUSE_MUSIC, banner());
+        assertEquals(1, tapsDuring(1_000));
     }
 
     @Test public void musicStartedMidConversationWins() {

@@ -68,7 +68,7 @@ public final class MainActivity extends Activity implements Talk.Listener {
         page.addView(status);
         testButton = button("", new Runnable() {
             @Override public void run() {
-                if (talk.busy()) talk.stop(true);
+                if (talk.busy()) talk.stop();
                 else talk.start(true);
             }
         });
@@ -77,9 +77,6 @@ public final class MainActivity extends Activity implements Talk.Listener {
         page.addView(heading("Options"));
         page.addView(toggle("Press \"Tap to resume\" for me", talk.autoResume(), new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton v, boolean on) { talk.setAutoResume(on); }
-        }));
-        page.addView(toggle("Restart my music afterwards", talk.resumeMusic(), new CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(CompoundButton v, boolean on) { talk.setResumeMusic(on); }
         }));
 
         page.addView(heading("Something wrong?"));

@@ -18,7 +18,12 @@ import personal.cartalk.core.ResumePolicy;
 import personal.cartalk.core.Tile;
 import personal.cartalk.core.UiNode;
 
-/** Runs one conversation: opens Claude, starts voice mode, presses "Tap to resume", and stops. Main thread only. */
+/**
+ * Runs one conversation: opens Claude, starts voice mode, presses "Tap to resume", and stops. Main thread only.
+ *
+ * It never pauses or plays music. Android pauses the music when Claude takes the audio and hands the audio back when
+ * Claude closes, and the music app then carries on by itself, but only if nobody else pressed pause.
+ */
 final class Talk {
     enum Phase { IDLE, STARTING, TALKING, STOPPING, PROBLEM }
 
@@ -61,7 +66,6 @@ final class Talk {
     private long openedAt;
     private long voiceGoneSince;
     private long lastActive;
-    private boolean pausedMusic;
     private boolean ticking;
     private boolean micBefore;
     private boolean audioBefore;
@@ -72,10 +76,7 @@ final class Talk {
     private boolean wasOnScreen;
     /** The driver ended it. Don't bring Claude back until voice mode is opened again. */
     private boolean stopped;
-    private boolean startedInCar;
     private long talkingSince;
-    private boolean musicWanted;
-    private boolean pressedStop;
     private long noPlainPlayUntil;
     /** Goes up with every start and stop, so leftover timers from an earlier one do nothing. */
     private int round;
@@ -117,8 +118,6 @@ final class Talk {
 
     boolean autoResume() { return prefs.getBoolean("autoResume", true); }
     void setAutoResume(boolean on) { prefs.edit().putBoolean("autoResume", on).apply(); }
-    boolean resumeMusic() { return prefs.getBoolean("resumeMusic", true); }
-    void setResumeMusic(boolean on) { prefs.edit().putBoolean("resumeMusic", on).apply(); }
 
     boolean claudeInstalled() {
         try {
@@ -165,16 +164,10 @@ final class Talk {
         voicePresses = 0;
         triedAssistant = opened = describedVoice = stopped = false;
         wasOnScreen = true;
-        startedInCar = car.connectedNow();
         newChat = fresh;
         heardVoice = restarted = false;
         micBefore = sound.microphoneOpen();
         audioBefore = sound.voiceAudio();
-        pausedMusic = sound.musicPlaying();
-        if (pausedMusic) {
-            Report.add("Pausing music");
-            sound.pauseMusic();
-        }
         policy.reset(startedAt);
         set(Phase.STARTING, "Opening Claude");
         HelperService.instance.keepAwake(true);
@@ -213,34 +206,23 @@ final class Talk {
 
     // ---- stop ----
 
-    void stop(boolean bringMusicBack) {
+    void stop() {
         if (!busy()) return;
         Report.add("Stop");
-        close("Stopping Claude", bringMusicBack && pausedMusic && resumeMusic() ? 2 : 0);
+        close("Stopping Claude");
     }
 
     /** Music came on. During a conversation that means you're done with Claude, wherever Claude is on the phone. */
     private void musicStarted() {
-        long now = SystemClock.elapsedRealtime();
-        if (sound.inPhoneCall()) return;
-        if (phase == Phase.STARTING) {
-            Report.add("Music came on while Claude was opening, pausing it");
-            pausedMusic = true;
-            sound.pauseMusic();
-        } else if (phase == Phase.TALKING && now - talkingSince > 1500) {
-            Report.add("You started music, closing Claude's voice mode");
-            close("Back to your music", 3);
-        } else if (phase == Phase.STOPPING && !pressedStop) {
-            // The car may pause this tile first and start the music second.
-            Report.add("Music came on while closing Claude, keeping it on");
-            musicWanted = true;
-        }
+        if (phase != Phase.TALKING || sound.inPhoneCall()) return;
+        if (SystemClock.elapsedRealtime() - talkingSince <= 1500) return;
+        Report.add("You started music, closing Claude's voice mode");
+        close("Back to your music");
     }
 
     /** Where an attempt to close voice mode has got to. */
     private static final class Closing {
         long since;
-        int musicPresses;
         int stopPresses;
         int quiet;
         boolean broughtForward;
@@ -249,17 +231,15 @@ final class Talk {
     }
 
     /**
-     * Leaves Claude's voice mode, then lets the music play. A voice mode that is only paused, or that sits behind
-     * another app, keeps hold of the audio and cuts the music off again. This goes by whether Claude is still heard,
-     * because what the screen shows can lag behind.
+     * Leaves Claude's voice mode, which hands the audio back to the music. A voice mode that is only paused, or that
+     * sits behind another app, keeps hold of the audio and cuts the music off again. This goes by whether Claude is
+     * still heard, because what the screen shows can lag behind.
      */
-    private void close(String why, int musicPresses) {
+    private void close(String why) {
         markStopped();
-        musicWanted = pressedStop = false;
         round++;
         Closing c = new Closing();
         c.since = SystemClock.elapsedRealtime();
-        c.musicPresses = musicPresses;
         c.askedAt = c.since;
         set(Phase.STOPPING, why);
         closeStep(round, c);
@@ -276,13 +256,13 @@ final class Talk {
         long next = 300;
 
         if (!alive && (heardVoice || !controls)) {
-            if (++c.quiet >= 2) { closed(r, true, c.musicPresses); return; }
+            if (++c.quiet >= 2) { closed(true); return; }
         } else {
             c.quiet = 0;
             if (h == null || now - c.since > 11000) {
                 Report.add("Couldn't close voice mode" + (visible ? ". Buttons:\n" + s.describeButtons() : ""));
                 Report.add("Taking the audio instead: " + sound.interrupt());
-                closed(r, false, c.musicPresses);
+                closed(false);
                 return;
             }
             if (controls && c.stopPresses < 4) {
@@ -295,7 +275,6 @@ final class Talk {
                     h.back();
                 }
                 c.stopPresses++;
-                pressedStop = true;
                 next = 600;
             } else if (!visible && !c.broughtForward) {
                 Report.add("Claude isn't on the phone's screen, bringing it up to close it");
@@ -305,7 +284,6 @@ final class Talk {
             } else if (!controls && !c.newChat && now - c.askedAt > 4000) {
                 Report.add("Claude's controls don't show up, opening a new chat to end the old one");
                 c.newChat = true;
-                pressedStop = true;
                 open(HandOffActivity.NEW_CHAT);
                 next = 1000;
             }
@@ -315,47 +293,11 @@ final class Talk {
         }, next);
     }
 
-    private void closed(int r, boolean ok, int musicPresses) {
+    private void closed(boolean ok) {
         Report.add(ok ? "Voice mode is closed" : "Voice mode may still be open");
         noPlainPlayUntil = SystemClock.elapsedRealtime() + 2500;
         if (HelperService.instance != null) HelperService.instance.keepAwake(false);
         set(Phase.IDLE, ok ? "" : "Claude may still be listening");
-        int presses = musicWanted ? 3 : musicPresses;
-        if (presses > 0) keepMusicOn(r, presses, -1, 1200);
-    }
-
-    /**
-     * Presses play only while the music is off, and leaves it alone once it has played for three seconds. After the
-     * first press it waits longer: the phone sometimes cuts music once more about two seconds after Claude closes, and
-     * it can come back by itself.
-     */
-    private void keepMusicOn(final int r, final int presses, final long onSince, final long offFor) {
-        if (r != round || busy() || sound.inPhoneCall() || (startedInCar && !car.connectedNow())) return;
-        long now = SystemClock.elapsedRealtime();
-        int left = presses;
-        long on = onSince;
-        long off = offFor;
-        if (sound.musicPlaying()) {
-            off = 0;
-            if (on < 0) on = now;
-            if (now - on >= 3000) { Report.add("Music is playing"); return; }
-        } else {
-            on = -1;
-            off += 400;
-            if (off >= 2000) {
-                if (left == 0) { Report.add("Music didn't stay on"); return; }
-                Report.add("Music is off, pressing play");
-                sound.playMusic();
-                left--;
-                off = 0;
-            }
-        }
-        final int l = left;
-        final long o = on;
-        final long f = off;
-        main.postDelayed(new Runnable() {
-            @Override public void run() { keepMusicOn(r, l, o, f); }
-        }, 400);
     }
 
     // ---- watch ----
@@ -466,18 +408,13 @@ final class Talk {
         ResumePolicy.Action a = policy.next(now, banner != null, sound.musicPlaying(), sound.musicJustStarted(),
                 sound.promptPlaying(), sound.inPhoneCall());
         switch (a) {
-            case PAUSE_MUSIC:
-                Report.add("Claude is paused by music, pausing the music");
-                pausedMusic = true;
-                sound.pauseMusic();
-                break;
             case TAP:
                 UiNode b = ClaudeScreen.bannerButton(banner);
                 boolean ok = b != null ? h.press(b) : h.touch(banner);
                 Report.add("Pressed \"Tap to resume\" (" + (b != null ? "button" : "touch") + "): " + ok);
                 break;
             case LET_MUSIC_WIN:
-                if (phase == Phase.TALKING) close("Back to your music", 3);
+                if (phase == Phase.TALKING) close("Back to your music");
                 break;
             case GIVE_UP:
                 Report.add("Claude keeps getting paused, giving up");
@@ -521,7 +458,7 @@ final class Talk {
             Report.add("Voice mode buttons:\n" + s.describeButtons());
         }
         if (now - lastActive > QUIET_END) ended("");
-        else if (now - startedAt > MAX_LENGTH) stop(false);
+        else if (now - startedAt > MAX_LENGTH) stop();
     }
 
     private void ended(String why) {
@@ -540,6 +477,7 @@ final class Talk {
     private void set(Phase p, String d) {
         phase = p;
         detail = d;
+        sound.claudeIsOn(p == Phase.TALKING);
         changed();
     }
 

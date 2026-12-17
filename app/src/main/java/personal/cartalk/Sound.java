@@ -8,16 +8,15 @@ import android.media.AudioPlaybackConfiguration;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.view.KeyEvent;
 import java.util.List;
 
-/** What is playing or recording, and the play/pause key. Records nothing and plays nothing itself. */
+/** What is playing or recording. Records nothing and plays nothing itself. */
 final class Sound {
     private final AudioManager audio;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private long lastKey = -100000;
     private long musicStartedAt = -100000;
     private boolean musicWasOn;
+    private boolean claudeOn;
     private String lastPlaying = "";
     private Runnable onMusic;
 
@@ -32,21 +31,40 @@ final class Sound {
                     Report.add("Playing: " + (playing.length() == 0 ? "nothing" : playing)
                             + "; microphone " + (microphoneOpen() ? "open" : "closed"));
                 }
-                boolean on = false;
-                for (AudioPlaybackConfiguration p : now) on |= isMusic(p);
+                boolean on = musicIn(now);
                 if (on == musicWasOn) return;
                 musicWasOn = on;
                 if (!on) return;
                 musicStartedAt = SystemClock.elapsedRealtime();
-                if (onMusic != null && musicJustStarted()) onMusic.run();
+                if (onMusic != null) onMusic.run();
             }
         }, main);
     }
 
-    /** Called the moment a music app starts, unless this app pressed play. */
+    /** Called the moment a music app starts. */
     void whenMusicStarts(Runnable r) { onMusic = r; }
 
-    /** Media sound, except speech and chimes: Claude's own voice must never count as Spotify. */
+    /** Whether a conversation is running, so Claude's own sound isn't taken for music. */
+    void claudeIsOn(boolean on) {
+        claudeOn = on;
+        musicWasOn = musicIn(audio.getActivePlaybackConfigurations());
+    }
+
+    private boolean musicIn(List<AudioPlaybackConfiguration> list) {
+        int media = 0;
+        for (AudioPlaybackConfiguration p : list) if (isMusic(p)) media++;
+        return isMusicOn(media, has(list, AudioAttributes.USAGE_VOICE_COMMUNICATION), claudeOn || microphoneOpen());
+    }
+
+    /**
+     * Claude's voice mode keeps one sound open the whole time it runs. Over a car's hands-free that is a call sound.
+     * Without hands-free it is a media sound that looks just like Spotify's, so then it takes a second one to be music.
+     */
+    static boolean isMusicOn(int mediaSounds, boolean callSound, boolean claudeOn) {
+        return mediaSounds > (claudeOn && !callSound ? 1 : 0);
+    }
+
+    /** Media sound, except speech and chimes. */
     private static boolean isMusic(AudioPlaybackConfiguration p) {
         AudioAttributes a = p.getAudioAttributes();
         return a.getUsage() == AudioAttributes.USAGE_MEDIA
@@ -65,20 +83,12 @@ final class Sound {
         return b.toString();
     }
 
-    /** A music app started playing within the last few seconds, not counting music this app turned on itself. */
-    boolean musicJustStarted() {
-        long now = SystemClock.elapsedRealtime();
-        return now - musicStartedAt < 2500 && musicStartedAt - lastKey > 1500;
-    }
+    /** A music app started playing within the last few seconds. */
+    boolean musicJustStarted() { return SystemClock.elapsedRealtime() - musicStartedAt < 2500; }
 
-    boolean musicPlaying() {
-        if (!audio.isMusicActive()) return false;
-        return playing(AudioAttributes.USAGE_MEDIA) || playing(AudioAttributes.USAGE_GAME);
-    }
+    boolean musicPlaying() { return audio.isMusicActive() && musicIn(audio.getActivePlaybackConfigurations()); }
 
     boolean promptPlaying() { return playing(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE); }
-
-    boolean anythingPlaying() { return !audio.getActivePlaybackConfigurations().isEmpty(); }
 
     private boolean playing(int usage) { return has(audio.getActivePlaybackConfigurations(), usage); }
 
@@ -90,8 +100,8 @@ final class Sound {
     }
 
     /**
-     * Claude's voice mode holds a call-type sound open the whole time it runs, talking or not, whatever is on the
-     * phone's screen. Seen in every report from the car.
+     * Over a car's hands-free, Claude's voice mode holds a call-type sound open the whole time it runs, talking or
+     * not, whatever is on the phone's screen. Seen in every report from the car.
      */
     boolean voiceAudio() { return playing(AudioAttributes.USAGE_VOICE_COMMUNICATION); }
 
@@ -101,19 +111,6 @@ final class Sound {
     boolean inPhoneCall() {
         int m = audio.getMode();
         return m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_RINGTONE;
-    }
-
-    void pauseMusic() { key(KeyEvent.KEYCODE_MEDIA_PAUSE); }
-
-    void playMusic() { key(KeyEvent.KEYCODE_MEDIA_PLAY); }
-
-    /** Our own play/pause key can come back to our own car tile. The tile ignores keys this soon after. */
-    boolean justSentKey() { return SystemClock.elapsedRealtime() - lastKey < 1200; }
-
-    private void key(int code) {
-        lastKey = SystemClock.elapsedRealtime();
-        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
     }
 
     /** Takes the audio for a moment. Claude answers that by pausing itself, which closes its microphone. */

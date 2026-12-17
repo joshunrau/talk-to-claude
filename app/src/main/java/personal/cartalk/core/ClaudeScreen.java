@@ -95,16 +95,14 @@ public final class ClaudeScreen {
     }
 
     /**
-     * Names of the pressable controls, for the problem report. Outside voice mode the screen holds chat messages, so
-     * there only icon names are listed, never text.
+     * Names of the pressable controls, for the problem report. Chat messages are pressable too, so only the names of
+     * icons are listed, never text.
      */
     public String describeButtons() {
-        boolean voice = voiceOpen();
         StringBuilder b = new StringBuilder();
         for (UiNode n : all) {
             if (!n.clickable) continue;
-            String name = voice ? firstName(n, 0) : n.label.trim();
-            if (!voice && name.length() == 0) continue;
+            String name = iconName(n, 0);
             if (name.length() > 32) name = name.substring(0, 32) + "...";
             b.append("  [").append(n.left).append(',').append(n.top).append(' ')
                     .append(n.width()).append('x').append(n.height()).append("] ")
@@ -113,12 +111,11 @@ public final class ClaudeScreen {
         return b.length() == 0 ? "  (nothing pressable visible)\n" : b.toString();
     }
 
-    private static String firstName(UiNode n, int depth) {
+    private static String iconName(UiNode n, int depth) {
         if (n.label.trim().length() > 0) return n.label.trim();
-        if (n.text.trim().length() > 0) return n.text.trim();
         if (depth > 3) return "";
         for (UiNode c : n.children) {
-            String s = firstName(c, depth + 1);
+            String s = iconName(c, depth + 1);
             if (s.length() > 0) return s;
         }
         return "";

@@ -14,11 +14,6 @@ final class Car {
 
     Car(Context c) { context = c; }
 
-    boolean connectedNow() {
-        checkedAt = -100000;
-        return connected();
-    }
-
     boolean connected() {
         long now = SystemClock.elapsedRealtime();
         if (now - checkedAt < 3000) return connected;

@@ -148,7 +148,6 @@ public final class CarTileService extends MediaBrowserService implements Talk.Li
         }
 
         @Override public void onPlay() {
-            if (talk.sound.justSentKey()) return;
             if (!ignoredOnePlay && SystemClock.elapsedRealtime() - connectedAt < IGNORE_PLAY_FOR) {
                 ignoredOnePlay = true;
                 Report.add("Car: ignored play just after connecting");
@@ -181,14 +180,13 @@ public final class CarTileService extends MediaBrowserService implements Talk.Li
         }
 
         private void end(String what) {
-            if (talk.sound.justSentKey()) return;
             if (!talk.busy()) return;
             if (SystemClock.elapsedRealtime() - talk.startedAt() < IGNORE_PAUSE_FOR) {
                 Report.add("Car: ignored " + what + " right after starting");
                 return;
             }
             Report.add("Car: " + what + " from " + who());
-            talk.stop(true);
+            talk.stop();
         }
     }
 }

@@ -7,9 +7,7 @@ package personal.cartalk.core;
 public final class ResumePolicy {
     public enum Action {
         NONE,
-        /** Music is holding the audio: pause it first. */
-        PAUSE_MUSIC,
-        /** Press the banner. */
+        /** Press the banner. Claude then takes the audio, and Android pauses whatever else is playing. */
         TAP,
         /** The driver put music on mid-conversation, so they're done with Claude. */
         LET_MUSIC_WIN,
@@ -23,14 +21,10 @@ public final class ResumePolicy {
     static final long STABLE = 8000;
     /** Claude had been listening at least this long, so music starting now is the driver's choice. */
     static final long SETTLED = 2000;
-    static final long MUSIC_RETRY = 1500;
-    static final int MUSIC_TRIES = 3;
 
     private long bannerSince = -1;
     private long clearSince = -1;
     private long lastTap = -100000;
-    private long lastMusicPause = -100000;
-    private int musicPauses;
     private int taps;
     private boolean wasStable;
     private boolean wasSettled;
@@ -39,8 +33,8 @@ public final class ResumePolicy {
     public void reset(long now) {
         bannerSince = -1;
         clearSince = now;
-        lastTap = lastMusicPause = now - 100000;
-        musicPauses = taps = 0;
+        lastTap = now - 100000;
+        taps = 0;
         wasStable = wasSettled = done = false;
     }
 
@@ -61,7 +55,7 @@ public final class ResumePolicy {
             if (now - clearSince >= STABLE) {
                 wasStable = true;
                 done = false;
-                taps = musicPauses = 0;
+                taps = 0;
             }
             return Action.NONE;
         }
@@ -77,16 +71,6 @@ public final class ResumePolicy {
         if ((wasStable && music) || ((wasStable || wasSettled) && justStarted)) {
             done = true;
             return Action.LET_MUSIC_WIN;
-        }
-        if (music) {
-            if (now - lastMusicPause < MUSIC_RETRY) return Action.NONE;
-            if (musicPauses >= MUSIC_TRIES) {
-                done = true;
-                return Action.GIVE_UP;
-            }
-            musicPauses++;
-            lastMusicPause = now;
-            return Action.PAUSE_MUSIC;
         }
         long wait = WAIT[Math.min(taps, WAIT.length - 1)];
         if (now - bannerSince < WAIT[0] || now - lastTap < wait) return Action.NONE;
