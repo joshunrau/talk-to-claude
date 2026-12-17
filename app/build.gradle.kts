@@ -6,6 +6,9 @@ plugins {
 // Without it (a fresh clone, say) debug falls back to Android's own debug key and release comes out unsigned.
 val signingKey = rootProject.file("signing.p12")
 
+// MAJOR.MINOR.PATCH. Raising it on main publishes a release, see .github/workflows/release.yml.
+val appVersion = providers.fileContents(rootProject.layout.projectDirectory.file("VERSION")).asText.get().trim()
+
 android {
     namespace = "personal.cartalk"
     compileSdk {
@@ -16,8 +19,11 @@ android {
         applicationId = "personal.cartalk"
         minSdk = 29
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6"
+        versionName = appVersion
+        // 1.2.3 becomes 10203. Android only installs an update if this number doesn't go down.
+        versionCode = appVersion.split(".").map(String::toInt).let { (major, minor, patch) ->
+            major * 10_000 + minor * 100 + patch
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

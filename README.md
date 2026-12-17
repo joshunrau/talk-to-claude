@@ -45,8 +45,17 @@ The decisions are in `core/`, which uses nothing from Android. Everything else c
 Builds are signed with `signing.p12` in this folder if there is one. Keep a backup: Android only installs an update
 signed with the same key. `SIGNING_PASSWORD` sets its password.
 
-To try the tile without a car, install **Android Auto Desktop Head Unit Emulator** from Android Studio's SDK Manager. In
-Android Auto's settings on the phone, tap three dots > **Start head unit server**, then run:
+### Release
+
+Raise the number in `VERSION` and push to `main`. GitHub then builds, tests and signs the app and publishes the APK under
+Releases. It needs the signing key once, as a repository secret:
+
+    base64 -i signing.p12 | gh secret set SIGNING_KEY
+
+### Try it without a car
+
+Install **Android Auto Desktop Head Unit Emulator** from Android Studio's SDK Manager. In Android Auto's settings on the
+phone, tap three dots > **Start head unit server**, then run:
 
     adb forward tcp:5277 tcp:5277
     $ANDROID_HOME/extras/google/auto/desktop-head-unit
