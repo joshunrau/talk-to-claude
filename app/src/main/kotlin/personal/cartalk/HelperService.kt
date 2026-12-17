@@ -65,7 +65,7 @@ class HelperService : AccessibilityService() {
             windows.mapNotNull { it.root }.filter { it.isClaude }.mapTo(roots) { copier.copy(it) }
             if (roots.isEmpty()) rootInActiveWindow?.takeIf { it.isClaude }?.let { roots += copier.copy(it) }
         } catch (e: RuntimeException) {
-            Report.add("Couldn't read Claude's screen: $e")
+            Report.add("Couldn't read Claude's screen: ${e.javaClass.simpleName}")
         }
         val took = SystemClock.elapsedRealtime() - began
         if (took > 250) Report.add("Reading Claude's screen took $took ms")

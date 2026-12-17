@@ -29,16 +29,12 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
         }
     }
 
-    /**
-     * Names of the pressable controls, for the problem report. Chat messages are pressable too, so only the names of
-     * icons are listed, never text.
-     */
+    /** Only fixed control names may reach the report or Android log. Labels can contain chat titles. */
     fun describeButtons(): String =
         all.filter { it.clickable }
             .joinToString("") { node ->
-                val name = node.iconName().ifEmpty { "(no name)" }
-                val short = if (name.length > MAX_NAME) name.take(MAX_NAME) + "..." else name
-                "  [${node.left},${node.top} ${node.width}x${node.height}] $short\n"
+                val name = node.controlName() ?: "(unknown)"
+                "  [${node.left},${node.top} ${node.width}x${node.height}] $name\n"
             }
             .ifEmpty { "  (nothing pressable visible)\n" }
 
@@ -48,8 +44,6 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
             .maxWithOrNull(compareBy({ it.centerY }, { it.centerX }))
 
     companion object {
-        private const val MAX_NAME = 32
-
         /** "Voice Mode" sits in a chat's message box; "Talk with Claude" on the home screen. */
         private val VOICE =
             setOf("voice mode", "talk with claude", "start voice mode", "use voice mode", "voice chat")
@@ -78,10 +72,15 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
 
         private val UiNode.area get() = width.toLong() * height
 
-        private fun UiNode.iconName(depth: Int = 0): String = when {
-            label.isNotBlank() -> label.trim()
-            depth > 3 -> ""
-            else -> children.firstNotNullOfOrNull { child -> child.iconName(depth + 1).ifEmpty { null } }.orEmpty()
+        private fun UiNode.controlName(depth: Int = 0): String? = when (clean(label)) {
+            in VOICE -> "Voice mode"
+            in END -> "End"
+            "attach" -> "Attach"
+            "microphone" -> "Microphone"
+            "dismiss" -> "Dismiss"
+            "audio output" -> "Audio output"
+            "" -> if (depth < 4) children.firstNotNullOfOrNull { it.controlName(depth + 1) } else null
+            else -> null
         }
     }
 }

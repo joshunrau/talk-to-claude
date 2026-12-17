@@ -79,6 +79,13 @@ class ClaudeScreenTest {
         assertReportIsClean()
     }
 
+    @Test fun `unknown descriptions on buttons and their children never enter the log`() {
+        root.add(UiNode(label = "private title", clickable = true))
+        root.add(UiNode(clickable = true).add(UiNode(label = "Voice model: private suffix")))
+        root.add(UiNode(clickable = true).add(UiNode(label = "Attach")))
+        assertReportIsClean()
+    }
+
     private fun assertReportIsClean() {
         val report = screen.describeButtons()
         assertFalse(report, "private" in report)
