@@ -25,10 +25,14 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
         }?.let { ClaudeScreen(listOf(it)) }
     }
 
-    /** Only a voice window can have a pause banner. An ordinary chat can quote its entire text. */
+    /** A chat behind the voice sheet can quote the entire banner. Look for the card's own Dismiss control. */
     val banner: UiNode? by lazy {
         voiceWindows.asSequence().flatMap { it.all() }
             .filter { it.width > 0 && it.height > 0 && (isBanner(it.text) || isBanner(it.label)) }
+            .filter { text ->
+                text.andParents().take(5).takeWhile { it.height <= text.height * 3 }
+                    .any { card -> card.children.any { clean(it.label) == "dismiss" } }
+            }
             .minByOrNull { it.area }
     }
 

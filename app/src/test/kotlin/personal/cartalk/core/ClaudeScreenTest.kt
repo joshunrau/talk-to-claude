@@ -57,11 +57,16 @@ class ClaudeScreenTest {
         assertFalse(screen.voiceOpen)
         assertNull(screen.banner)
         assertNull(ClaudeScreen(listOf(root, sheet())).banner)
+        root.add(sheet())
+        assertTrue(screen.voiceOpen)
+        assertNull(screen.banner)
     }
 
     @Test fun `the banner press goes to its card`() {
         val text = UiNode(BANNER, left = 181, top = 1430, right = 860, bottom = 1530)
         val card = UiNode(clickable = true, left = 56, top = 1403, right = 1025, bottom = 1555).add(text)
+        card.add(UiNode(label = "Dismiss", clickable = true))
+        root.add(UiNode(BANNER, clickable = true, right = 100, bottom = 50))
         root.add(sheet().add(card))
 
         assertSame(text, screen.banner)
@@ -71,6 +76,7 @@ class ClaudeScreenTest {
     @Test fun `the banner press never goes to the whole sheet`() {
         val text = UiNode(BANNER, left = 181, top = 1430, right = 860, bottom = 1530)
         val card = UiNode(left = 56, top = 1403, right = 1025, bottom = 1555).add(text)
+        card.add(UiNode(label = "Dismiss", clickable = true))
         root.add(sheet().add(card))
 
         assertNull(ClaudeScreen.bannerButton(text))
