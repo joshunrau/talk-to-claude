@@ -1,0 +1,4 @@
+package android.content; import java.util.*;
+public class Context { public static final String KEYGUARD_SERVICE="k",POWER_SERVICE="p"; public static final int MODE_PRIVATE=0; static final Map<String,Boolean> m=new HashMap<>();
+ public Context getApplicationContext(){return this;} public Object getSystemService(String s){return s.equals("p")?new android.os.PowerManager():new android.app.KeyguardManager();} public ContentResolver getContentResolver(){return null;} public android.content.pm.PackageManager getPackageManager(){return new android.content.pm.PackageManager();}
+ public SharedPreferences getSharedPreferences(String n,int k){return new SharedPreferences(){public boolean getBoolean(String a,boolean d){return m.getOrDefault(a,d);} public Editor edit(){return new Editor(){public Editor putBoolean(String a,boolean v){m.put(a,v);return this;}public void apply(){}};}};} }

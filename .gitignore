@@ -1,0 +1,12 @@
+# Signing keys. Never commit these.
+*.p12
+*.jks
+*.keystore
+
+out/
+*.apk
+*.class
+__pycache__/
+.DS_Store
+.idea/
+local.properties

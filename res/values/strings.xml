@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Talk to Claude</string>
+    <string name="helper_description">Starts voice mode in the Claude app and presses "Tap to resume" while you drive. It reads only the Claude app\'s screen, and this app has no internet access.</string>
+    <color name="night">#FF1F2A3A</color>
+    <color name="sand">#FFF3E7D3</color>
+    <color name="teal">#FF2F6F6B</color>
+    <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight" >
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+    <style name="Invisible" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

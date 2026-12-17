@@ -1,0 +1,1 @@
+package android.content; public class ComponentName { String p; public static ComponentName unflattenFromString(String s){ComponentName c=new ComponentName();c.p=s.split("/")[0];return c;} public String getPackageName(){return p;} }
