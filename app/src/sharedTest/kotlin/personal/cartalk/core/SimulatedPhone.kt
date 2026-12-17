@@ -31,6 +31,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     var voiceStartTime = 600L
     var voiceButtonHasName = true
     var rejectVoicePress = false
+    var ignoredVoicePresses = 0
     var endButtonHasName = true
     var bannerIsButton = true
     var rejectResume = false
@@ -79,6 +80,8 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     var openedAssistant = 0
         private set
     var cutOffs = 0
+        private set
+    var interruptions = 0
         private set
 
     /** Pressed something that wasn't there any more. */
@@ -168,6 +171,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
             Control.VOICE -> {
                 voicePresses++
                 if (rejectVoicePress) return false
+                if (voicePresses <= ignoredVoicePresses) return true
                 later(voiceStartTime) { openVoice() }
             }
             else -> throw AssertionError("pressed the wrong thing: '${node.text}' '${node.label}'")
@@ -260,6 +264,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     override fun claudeIsOn(on: Boolean) {}
 
     override fun interrupt(): Boolean {
+        interruptions++
         if (screen == Screen.VOICE) show(Screen.PAUSED)
         return true
     }

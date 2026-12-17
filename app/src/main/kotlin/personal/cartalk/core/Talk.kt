@@ -51,9 +51,6 @@ class Talk(
     private var microphoneClosedSinceStop = false
     private var noPlainPlayUntil = Long.MIN_VALUE
 
-    /** When the latest conversation was asked for. */
-    val startedAt: Long get() = chat?.startedAt ?: 0
-
     /** The car may send "play" by itself just after audio changes hands. That must not bring Claude straight back. */
     val plainPlayAllowed get() = !busy && phase != Phase.STOPPING && now() >= noPlainPlayUntil
 
@@ -62,7 +59,11 @@ class Talk(
     }
 
     /** A click or assistant request can still open voice mode after our startup job is cancelled. */
-    private enum class Voice { NONE, REQUESTED, OPEN }
+    private enum class Voice {
+        NONE, BUTTON, ASSISTANT, OPEN;
+
+        val pending get() = this == BUTTON || this == ASSISTANT
+    }
 
     /** What is known about one conversation. */
     private inner class Chat(val fresh: Boolean) {
@@ -71,6 +72,7 @@ class Talk(
         /** When Claude was opened, or null while that is still going on. */
         var openedAt: Long? = null
         var voice = Voice.NONE
+        var lastRetryAt: Long? = null
         var talkingSince = startedAt
 
         /** Claude has been heard, so from then on silence means it's gone. */
@@ -96,6 +98,8 @@ class Talk(
             if (connected) inCar = true
             return inCar && !connected
         }
+
+        fun target(screen: ClaudeScreen) = if (fresh) screen.newChat else screen
     }
 
     // ---- what the car, the phone's screen and the helper ask for ----
@@ -146,7 +150,7 @@ class Talk(
     /** Android can defer the assistant hand-off, or require several attempts. Check each one. */
     fun mayInvokeAssistant(): Boolean {
         val chat = chat ?: return false
-        if (chat.voice != Voice.REQUESTED) return false
+        if (chat.voice != Voice.ASSISTANT) return false
         if (phase == Phase.STARTING && !chat.disconnected(refresh = true)) return true
         chat.voice = Voice.NONE
         if (phase == Phase.STARTING) carLeft()
@@ -187,6 +191,8 @@ class Talk(
 
     /** Gets voice mode going. False if it didn't start. */
     private suspend fun startVoice(chat: Chat): Boolean {
+        var attempts = 0
+        var nextAttempt = chat.startedAt
         while (true) {
             delay(TICK)
             if (chat.disconnected()) {
@@ -197,7 +203,7 @@ class Talk(
             val alive = chat.alive(screen)
             val openFor = chat.openedAt?.let { now() - it }
             // For a new chat, voice mode left over from the previous one doesn't count.
-            val ours = chat.voice == Voice.REQUESTED || !chat.fresh
+            val ours = chat.voice.pending || !chat.fresh
             if (openFor != null && ours && (alive || screen.voiceOpen)) {
                 log("Voice mode is open, " + if (screen.banner != null) "paused" else "microphone ${microphone()}")
                 chat.heard = alive
@@ -208,30 +214,39 @@ class Talk(
             val age = now() - chat.startedAt
             if (age >= GIVE_UP_AFTER) {
                 log("Gave up starting. Buttons:\n" + screen.describeButtons())
-                if (chat.voice == Voice.REQUESTED) close("Stopping Claude", "Couldn't confirm voice mode")
+                if (chat.voice.pending) close("Stopping Claude", "Couldn't confirm voice mode")
                 else problem("Claude opened, but voice mode didn't start")
                 return false
             }
-            if (openFor == null || openFor <= LET_CHAT_LOAD || chat.voice == Voice.REQUESTED || screen.voiceOpen) continue
-            val target = if (chat.fresh) screen.newChat ?: continue else screen
+            if (openFor == null || openFor <= LET_CHAT_LOAD || chat.voice == Voice.ASSISTANT || screen.voiceOpen) continue
+            val target = chat.target(screen) ?: continue
 
-            val button = target.voiceButton
-            val tryAssistant = age >= TRY_ASSISTANT_AFTER && phone.claudeIsAssistant
+            // Android can accept a click that Claude ignores. Retry only while the requested composer
+            // still shows its voice button, before we've ever seen or heard voice mode.
+            val button = if (attempts < 3 && now() >= nextAttempt) target.voiceButton else null
+            val tryAssistant = chat.voice == Voice.NONE && age >= TRY_ASSISTANT_AFTER && phone.claudeIsAssistant
             if (button == null && !tryAssistant) continue
             if (chat.disconnected(refresh = true)) {
                 carLeft()
                 return false
             }
-            if (button != null && phone.press(button)) {
-                chat.voice = Voice.REQUESTED
-                log("Pressed Claude's voice button")
-            } else if (tryAssistant) {
+            if (button != null) {
+                attempts++
+                nextAttempt = now() + RETRY_VOICE_AFTER
+                if (phone.press(button)) {
+                    if (chat.voice == Voice.BUTTON) chat.lastRetryAt = now()
+                    chat.voice = Voice.BUTTON
+                    log("Pressed Claude's voice button (attempt $attempts)")
+                    continue
+                }
+            }
+            if (tryAssistant) {
                 log("Couldn't press the voice button, trying the assistant. Buttons:\n" + screen.describeButtons())
+                chat.voice = Voice.ASSISTANT
                 if (!phone.open(Opening.ASSISTANT)) {
                     problem(CANT_OPEN)
                     return false
                 }
-                chat.voice = Voice.REQUESTED
             }
         }
     }
@@ -350,24 +365,27 @@ class Talk(
             val screen = phone.claudeScreen()
             val alive = chat.alive(screen)
             if (alive || screen.voiceOpen) chat.voice = Voice.OPEN
-            if (!phone.helperOn || now() - since > 11000) {
+            val hidden = screen.isEmpty && chat.voice == Voice.OPEN && !acceptedStop
+            // After an accepted stop, controls can linger in Android's cache. A pause banner still needs closing.
+            val staleControls = acceptedStop && chat.heard && screen.banner == null
+            val silent = !chat.voice.pending && !alive && !hidden && (!screen.voiceOpen || staleControls)
+            quiet = if (silent) quiet + 1 else 0
+            // If Android delivered more than one click, the second launch may outlive the first.
+            val retryPending = chat.lastRetryAt?.let { now() - it < CLOSE_TIMEOUT } ?: false
+            if (quiet >= 2 && !retryPending) return closed(true, detail)
+
+            if (!phone.helperOn || now() - since > CLOSE_TIMEOUT) {
+                // A full startup timeout plus the late-launch wait, still on the idle composer.
+                // Leave any existing music alone. A user cancellation can arrive much earlier.
+                if (chat.voice == Voice.BUTTON && chat.target(screen)?.voiceButton != null) {
+                    return closed(since - chat.startedAt >= GIVE_UP_AFTER, detail)
+                }
                 log("Couldn't close voice mode" + if (screen.isEmpty) "" else ". Buttons:\n" + screen.describeButtons())
                 log("Taking the audio instead: " + audio.interrupt())
                 return closed(false, detail)
             }
-            // Two quiet samples before the launch completes say nothing about its eventual outcome.
-            if (chat.voice == Voice.REQUESTED) {
-                delay(300)
-                continue
-            }
             var wait = 300L
-            val hidden = screen.isEmpty && chat.voice == Voice.OPEN && !acceptedStop
-            // After an accepted stop, the controls can linger in Android's cache. A pause banner still needs closing.
-            val staleControls = acceptedStop && chat.heard && screen.banner == null
-            if (!alive && !hidden && (!screen.voiceOpen || staleControls)) {
-                if (++quiet >= 2) return closed(true, detail)
-            } else {
-                quiet = 0
+            if (!silent && !chat.voice.pending) {
                 when {
                     screen.voiceOpen && stopPresses < 4 -> {
                         if (pressStop(screen)) acceptedStop = true
@@ -482,7 +500,9 @@ class Talk(
 
         /** After this long without a voice button, try the assistant route once. */
         const val TRY_ASSISTANT_AFTER = 8000L
+        const val RETRY_VOICE_AFTER = 3500L
         const val GIVE_UP_AFTER = 16000L
+        const val CLOSE_TIMEOUT = 11000L
 
         /** Claude may still show the previous chat for a moment. Don't press the voice button in that one. */
         const val LET_CHAT_LOAD = 1800L

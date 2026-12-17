@@ -74,6 +74,66 @@ class TalkTest {
         assertEquals(attempts, phone.voicePresses)
     }
 
+    @Test fun `retry a delivered click that Claude ignored`() = drive {
+        phone.ignoredVoicePresses = 1
+        talk.start(fresh = true)
+        pass(5500)
+        assertEquals(1, phone.voicePresses)
+        pass(4500)
+        assertEquals(2, phone.voicePresses)
+        assertTrue(talking)
+    }
+
+    @Test fun `ignored clicks time out without taking music or invoking the assistant`() = drive {
+        phone.ignoredVoicePresses = 10
+        phone.claudeIsAssistant = true
+        phone.music = true
+        talk.start(fresh = true)
+        pass(30000)
+        assertEquals(3, phone.voicePresses)
+        assertEquals(0, phone.openedAssistant)
+        assertEquals(0, phone.interruptions)
+        assertTrue(phone.music)
+        assertEquals(Phase.IDLE, phase)
+        assertEquals("Couldn't confirm voice mode", detail)
+        assertFalse(phone.keptAwake)
+    }
+
+    @Test fun `a late launch after the startup deadline still gets closed`() = drive {
+        phone.ignoredVoicePresses = 2
+        phone.voiceStartTime = 8500
+        phone.androidAutoGrabsFirst = false
+        talk.start(fresh = true)
+        pass(17000)
+        assertEquals(Phase.STOPPING, phase)
+        pass(13000)
+        assertEquals(Phase.IDLE, phase)
+        assertFalse(phone.alive)
+        assertEquals(0, phone.interruptions)
+    }
+
+    @Test fun `stop catches a second late launch when both clicks eventually take effect`() = drive {
+        phone.voiceStartTime = 5000
+        phone.androidAutoGrabsFirst = false
+        startTalking()
+        assertTrue(talking)
+        assertEquals(2, phone.voicePresses)
+        talk.stop()
+        pass(15000)
+        assertFalse(phone.microphoneOpen)
+        assertEquals(Phase.IDLE, phase)
+        assertEquals(0, phone.interruptions)
+    }
+
+    @Test fun `never retry a new chat click on an old chat`() = drive {
+        phone.ignoredVoicePresses = 1
+        talk.start(fresh = true)
+        pass(3000)
+        phone.show(Screen.CHAT)
+        pass(10000)
+        assertEquals(1, phone.voicePresses)
+    }
+
     @Test fun `unplugging during startup cancels voice and assistant launches`() = drive {
         phone.loadTime = 5000
         phone.claudeIsAssistant = true
