@@ -5,7 +5,6 @@
 
 .gradle/
 build/
-out/
 *.apk
 *.class
 __pycache__/

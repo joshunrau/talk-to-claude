@@ -1,6 +1,0 @@
-package personal.cartalk; import personal.cartalk.core.*;
-class HelperService { static final String CLAUDE="com.anthropic.claude"; static HelperService instance=new HelperService(); static boolean awake;
- ClaudeScreen claudeScreen(){return Phone.ui();} void keepAwake(boolean on){awake=on;} boolean back(){Phone.backs++; if(Phone.closesOnBack)Phone.hangUp(); return true;}
- void startActivity(android.content.Intent i){ android.os.Handler h=new android.os.Handler(null); String a=i.action; h.postDelayed(()->{Phone.open(a);Talk.get(null).handedOff(true,"opened "+a);},300); }
- static int deadPresses; boolean press(UiNode n){ if(n==null)return false; if(Phone.seenScreen()!=Phone.screen){deadPresses++;return false;} if("banner".equals(n.source)){Phone.resume();return true;} if("end".equals(n.source)){Phone.hangUp();return true;} if(Phone.screen==Phone.Screen.CHAT&&n.left==900){Phone.voicePresses++;new android.os.Handler(null).postDelayed(Phone::voice,600);return true;} throw new AssertionError("pressed the wrong thing: '"+n.text+"' '"+n.label+"' at "+n.left+","+n.top); }
- boolean touch(UiNode n){ Phone.touches++; if(Phone.seenScreen()!=Phone.screen)throw new AssertionError("touched a spot where something else is now"); if(n.text.startsWith("Paused while")){Phone.resume();return true;} throw new AssertionError("touched the wrong thing: "+n.text); } }

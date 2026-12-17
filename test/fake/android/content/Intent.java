@@ -1,1 +1,0 @@
-package android.content; public class Intent { public static final int FLAG_ACTIVITY_NEW_TASK=1,FLAG_ACTIVITY_NO_ANIMATION=2; public String action; public Intent(Context c,Class<?> k){} public Intent setAction(String a){action=a;return this;} public Intent addFlags(int f){return this;} }

@@ -35,10 +35,12 @@ Studio, or:
 
 - Install on the phone that's plugged in: `./gradlew installDebug`
 - Build the release APK: `./gradlew assembleRelease`, which puts it in `app/build/outputs/apk/release`
-- Unit tests and lint: `./gradlew build`
+- Unit tests and lint: `./gradlew build`. The tests run whole conversations against a simulated phone. That proves the
+  logic, not that Claude and the car behave the same way, so try changes on a real phone too.
 - Tests on an emulator: `./gradlew connectedDebugAndroidTest`. Unplug your own phone first: this uninstalls the app when
   it's done, and the helper's permission goes with it.
-- Whole conversations against a simulated phone: `./test.sh`
+
+The decisions are in `core/`, which uses nothing from Android. Everything else connects it to the phone and the car.
 
 Builds are signed with `signing.p12` in this folder if there is one. Keep a backup: Android only installs an update
 signed with the same key. `SIGNING_PASSWORD` sets its password.
