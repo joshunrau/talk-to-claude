@@ -62,6 +62,8 @@ jobs:
 
       - name: Build and test
         if: steps.version.outputs.new
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: ./gradlew build
 
       - name: Publish

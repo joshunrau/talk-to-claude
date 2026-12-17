@@ -11,6 +11,19 @@ import personal.cartalk.core.Talk.Phase
 /** Android's copy of Claude's screen can be seconds old. */
 @RunWith(Parameterized::class)
 class StaleScreenTest(private val age: Long) {
+    @Test fun `the resume gesture is only sent once per visible banner`() = drive {
+        phone.staleFor = age
+        phone.bannerIsButton = false
+        startTalking()
+        pass(10000)
+        assertTrue(talking)
+        assertEquals(1, phone.touches)
+        phone.say(5000)
+        pass(15000)
+        assertTrue(talking)
+        assertEquals(2, phone.touches)
+    }
+
     @Test fun `stop is quick and the music comes back`() = drive {
         phone.staleFor = age
         phone.music = true

@@ -21,7 +21,9 @@ class ResumePolicy {
     private var taps = 0
     private var wasStable = false
     private var wasSettled = false
-    private var done = false
+    /** No more attempts for this banner. The passive watcher can wait for a new screen event. */
+    var done = false
+        private set
 
     fun reset(now: Long) {
         bannerSince = null

@@ -52,6 +52,9 @@ Releases. It needs the signing key once, as a repository secret:
 
     base64 -i signing.p12 | gh secret set SIGNING_KEY
 
+If you set a custom `SIGNING_PASSWORD` for local builds, run `gh secret set SIGNING_PASSWORD` and enter the same
+value at the prompt. Otherwise leave this secret unset.
+
 ### Try it without a car
 
 Install **Android Auto Desktop Head Unit Emulator** from Android Studio's SDK Manager. In Android Auto's settings on the

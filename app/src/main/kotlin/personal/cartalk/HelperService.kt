@@ -65,7 +65,7 @@ class HelperService : AccessibilityService() {
             windows.mapNotNull { it.root }.filter { it.isClaude }.mapTo(roots) { copier.copy(it) }
             if (roots.isEmpty()) rootInActiveWindow?.takeIf { it.isClaude }?.let { roots += copier.copy(it) }
         } catch (e: RuntimeException) {
-            Report.add("Couldn't read Claude's screen: $e")
+            Report.add("Couldn't read Claude's screen: ${e.javaClass.simpleName}")
         }
         val took = SystemClock.elapsedRealtime() - began
         if (took > 250) Report.add("Reading Claude's screen took $took ms")
@@ -119,14 +119,29 @@ class HelperService : AccessibilityService() {
     fun press(node: UiNode): Boolean =
         (node.source as? AccessibilityNodeInfo)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
 
-    /** Touches the middle of an element, for text that responds to touch but isn't marked as a button. */
+    /** Gestures are global. Confirm the target still belongs to the active Claude window immediately before tapping. */
     fun touch(node: UiNode): Boolean {
-        val path = Path().apply { moveTo(node.centerX.toFloat(), node.centerY.toFloat()) }
-        val tap = GestureDescription.StrokeDescription(path, 0, 60)
-        return dispatchGesture(GestureDescription.Builder().addStroke(tap).build(), null, null)
+        val target = node.source as? AccessibilityNodeInfo ?: return false
+        return try {
+            val metrics = resources.displayMetrics
+            if (!node.canTouch(metrics.widthPixels, metrics.heightPixels)) return false
+            if (!target.refresh() || !target.isClaude || !target.isVisibleToUser || !target.isEnabled) return false
+            if (target.text?.toString().orEmpty() != node.text) return false
+            if (target.contentDescription?.toString().orEmpty() != node.label) return false
+            val bounds = Rect().also(target::getBoundsInScreen)
+            if (bounds != Rect(node.left, node.top, node.right, node.bottom)) return false
+            val active = rootInActiveWindow ?: return false
+            if (!active.isClaude || active.windowId != target.windowId) return false
+            val path = Path().apply { moveTo(node.centerX.toFloat(), node.centerY.toFloat()) }
+            val tap = GestureDescription.StrokeDescription(path, 0, 60)
+            dispatchGesture(GestureDescription.Builder().addStroke(tap).build(), null, null)
+        } catch (e: RuntimeException) {
+            Report.add("Skipped resume gesture: ${e.javaClass.simpleName}")
+            false
+        }
     }
 
-    fun goBack() = performGlobalAction(GLOBAL_ACTION_BACK)
+    fun goBack() = rootInActiveWindow?.isClaude == true && performGlobalAction(GLOBAL_ACTION_BACK)
 
     /** A one-pixel invisible view that stops the phone's screen from switching off mid-conversation. */
     fun keepAwake(on: Boolean) {

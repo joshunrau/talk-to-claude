@@ -90,8 +90,8 @@ class MainActivity : Activity() {
         addView(heading("Something wrong?"))
         addView(
             text(
-                "The report lists what the app did and the names of buttons in Claude, which can include chat " +
-                    "titles. Read it before you share it.",
+                "The report includes app and phone versions, what the helper did and which controls it recognized. " +
+                    "Read it before you share it.",
                 14,
             ),
         )

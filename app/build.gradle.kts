@@ -29,7 +29,8 @@ android {
 
     val personal = if (signingKey.exists()) {
         signingConfigs.create("personal") {
-            val password = providers.environmentVariable("SIGNING_PASSWORD").orElse("cartalk").get()
+            // Actions supplies an empty string when the optional secret is absent.
+            val password = providers.environmentVariable("SIGNING_PASSWORD").orNull?.takeIf { it.isNotEmpty() } ?: "cartalk"
             storeFile = signingKey
             storeType = "PKCS12"
             storePassword = password
@@ -55,6 +56,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        getByName("test").kotlin.srcDir("src/sharedTest/kotlin")
+        getByName("androidTest").kotlin.srcDir("src/sharedTest/kotlin")
     }
 
     lint {

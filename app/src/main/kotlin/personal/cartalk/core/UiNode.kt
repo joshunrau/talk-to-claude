@@ -23,6 +23,9 @@ class UiNode(
     val centerX get() = (left + right) / 2
     val centerY get() = (top + bottom) / 2
 
+    fun canTouch(screenWidth: Int, screenHeight: Int) =
+        enabled && width > 0 && height > 0 && centerX in 0 until screenWidth && centerY in 0 until screenHeight
+
     fun add(child: UiNode): UiNode {
         child.parent = this
         _children += child

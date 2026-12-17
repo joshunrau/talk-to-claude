@@ -9,7 +9,7 @@ import kotlinx.coroutines.launch
  * Pixel 11 was seen to behave, and no better than that: check on a real phone before trusting it.
  */
 class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> Long) : Phone, Audio, Car, Options {
-    enum class Screen { CLOSED, CHAT, VOICE, PAUSED }
+    enum class Screen { CLOSED, CHAT, NEW_CHAT, VOICE, PAUSED }
 
     /** Told about Claude's screen and about opening it, like the real one. */
     lateinit var talk: Talk
@@ -24,12 +24,17 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     override var autoResume = true
     override var inPhoneCall = false
     var inCar = true
+    var handsFree = true
 
     /** How long Claude takes to open a new chat. */
     var loadTime = 1500L
+    var voiceStartTime = 600L
     var voiceButtonHasName = true
+    var rejectVoicePress = false
+    var ignoredVoicePresses = 0
     var endButtonHasName = true
     var bannerIsButton = true
+    var rejectResume = false
     var closesOnBack = true
 
     /** Android Auto takes the audio the first time voice mode opens. */
@@ -64,6 +69,8 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
         private set
     var touches = 0
         private set
+    var screenReads = 0
+        private set
     var voicePresses = 0
         private set
     var backs = 0
@@ -73,6 +80,8 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     var openedAssistant = 0
         private set
     var cutOffs = 0
+        private set
+    var interruptions = 0
         private set
 
     /** Pressed something that wasn't there any more. */
@@ -106,13 +115,14 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
             hidden = false
             when {
                 how == Opening.ASSISTANT -> {
+                    if (!talk.mayInvokeAssistant()) return@later
                     openedAssistant++
                     later(800) { openVoice() }
                 }
                 how == Opening.CURRENT_CHAT && screen != Screen.CLOSED -> later(400) { show(screen) }
                 else -> {
                     openedNew++
-                    later(loadTime) { hangUp() }
+                    later(loadTime) { hangUp(Screen.NEW_CHAT) }
                 }
             }
             talk.handedOff(true, "opened $how")
@@ -129,7 +139,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     }
 
     /** Closes voice mode and leaves the chat open. */
-    fun hangUp() {
+    fun hangUp(next: Screen = Screen.CHAT) {
         alive = false
         later(100) {
             if (!alive && musicWaits) {
@@ -137,7 +147,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
                 music = true
             }
         }
-        show(Screen.CHAT)
+        show(next)
     }
 
     private fun resumeVoice() {
@@ -156,11 +166,13 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
             return false
         }
         when (node.source) {
-            Control.BANNER -> resumeVoice()
+            Control.BANNER -> if (rejectResume) return false else resumeVoice()
             Control.END -> hangUp()
             Control.VOICE -> {
                 voicePresses++
-                later(600) { openVoice() }
+                if (rejectVoicePress) return false
+                if (voicePresses <= ignoredVoicePresses) return true
+                later(voiceStartTime) { openVoice() }
             }
             else -> throw AssertionError("pressed the wrong thing: '${node.text}' '${node.label}'")
         }
@@ -187,13 +199,19 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     private enum class Control { BANNER, END, VOICE }
 
     override fun claudeScreen(): ClaudeScreen {
+        screenReads++
         val screen = seenScreen
         if (screen == Screen.CLOSED || hidden) return ClaudeScreen()
         val root = UiNode(right = 1080, bottom = 2424)
         val quote = "Earlier you said Claude showed \"$BANNER\" and then asked for an unlock, with or without music"
         root.add(UiNode(quote, clickable = true, left = 54, top = 500, right = 1026, bottom = 700))
         root.add(UiNode("Claude keeps listening until you stop", left = 54, top = 720, right = 1026, bottom = 800))
-        if (screen == Screen.CHAT) root.addChatControls() else root.addVoiceMode(paused = screen == Screen.PAUSED)
+        if (screen == Screen.NEW_CHAT) {
+            root.add(UiNode(label = "Ask Claude"))
+            root.add(UiNode(label = "Incognito chat"))
+        }
+        if (screen == Screen.NEW_CHAT || screen == Screen.CHAT) root.addChatControls()
+        else root.addVoiceMode(paused = screen == Screen.PAUSED)
         return ClaudeScreen(listOf(root))
     }
 
@@ -239,13 +257,14 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     override val musicJustStarted get() = musicStartedAt?.let { now() - it < 2500 } ?: false
     override var promptPlaying = false
         private set
-    override val callSound get() = alive
+    override val callSound get() = handsFree && alive
     override val microphoneOpen get() = alive && screen != Screen.PAUSED
     override var onMusicStarted: () -> Unit = {}
 
     override fun claudeIsOn(on: Boolean) {}
 
     override fun interrupt(): Boolean {
+        interruptions++
         if (screen == Screen.VOICE) show(Screen.PAUSED)
         return true
     }

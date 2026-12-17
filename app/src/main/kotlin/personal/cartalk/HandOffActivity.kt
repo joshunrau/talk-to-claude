@@ -83,6 +83,7 @@ class HandOffActivity : Activity() {
 
     private suspend fun openAssistant() {
         repeat(6) {
+            if (!app.talk.mayInvokeAssistant()) return finishWith(false, "Assistant launch cancelled")
             val args = Bundle()
             args.putInt("invocation_type", 6) // the value Android sends for a held power button
             args.putLong("android.intent.extra.TIME", SystemClock.uptimeMillis())
