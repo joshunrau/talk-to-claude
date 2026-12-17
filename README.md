@@ -30,8 +30,25 @@ only at Claude, stores nothing and can't go online.
 
 ## Build
 
-- Ubuntu 24.04: install the packages listed in `build.sh`, then run `./build.sh`
-- Mac with Android Studio: `./build-mac.sh --install` (not tried yet)
-- Tests: `./test.sh`, against a simulated phone
+You need Android Studio, or JDK 17 or later and the Android SDK with `ANDROID_HOME` set. Open the folder in Android
+Studio, or:
+
+- Install on the phone that's plugged in: `./gradlew installDebug`
+- Build the release APK: `./gradlew assembleRelease`, which puts it in `app/build/outputs/apk/release`
+- Unit tests and lint: `./gradlew build`
+- Tests on an emulator: `./gradlew connectedDebugAndroidTest`. Unplug your own phone first: this uninstalls the app when
+  it's done, and the helper's permission goes with it.
+- Whole conversations against a simulated phone: `./test.sh`
+
+Builds are signed with `signing.p12` in this folder if there is one. Keep a backup: Android only installs an update
+signed with the same key. `SIGNING_PASSWORD` sets its password.
+
+To try the tile without a car, install **Android Auto Desktop Head Unit Emulator** from Android Studio's SDK Manager. In
+Android Auto's settings on the phone, tap three dots > **Start head unit server**, then run:
+
+    adb forward tcp:5277 tcp:5277
+    $ANDROID_HOME/extras/google/auto/desktop-head-unit
+
+The app's log: `adb logcat -s TalkToClaude`
 
 Not affiliated with or endorsed by Anthropic or Google. [MIT](LICENSE).

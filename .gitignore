@@ -3,6 +3,8 @@
 *.jks
 *.keystore
 
+.gradle/
+build/
 out/
 *.apk
 *.class
