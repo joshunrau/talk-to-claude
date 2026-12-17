@@ -67,10 +67,7 @@ class Talk(
 
         /** When Claude was opened, or null while that is still going on. */
         var openedAt: Long? = null
-        var voicePressedAt: Long? = null
-        var voicePresses = 0
-        var triedAssistant = false
-        var restarted = false
+        var requestedVoice = false
         var talkingSince = startedAt
 
         /** Claude has been heard, so from then on silence means it's gone. */
@@ -91,7 +88,11 @@ class Talk(
             return (call && !callBefore) || (microphone && !microphoneBefore)
         }
 
-        fun sinceVoicePress() = voicePressedAt?.let { now() - it } ?: Long.MAX_VALUE
+        fun disconnected(refresh: Boolean = false): Boolean {
+            val connected = if (refresh) car.connectedNow() else car.connected()
+            if (connected) inCar = true
+            return inCar && !connected
+        }
     }
 
     // ---- what the car, the phone's screen and the helper ask for ----
@@ -164,63 +165,65 @@ class Talk(
     // ---- a conversation ----
 
     private suspend fun converse(chat: Chat) {
-        while (startVoice(chat)) {
-            policy.reset(now())
-            chat.talkingSince = now()
-            set(Phase.TALKING)
-            if (!follow(chat)) return
-            set(Phase.STARTING, "Opening Claude")
-        }
+        if (!startVoice(chat)) return
+        policy.reset(now())
+        chat.talkingSince = now()
+        set(Phase.TALKING)
+        follow(chat)
     }
 
     /** Gets voice mode going. False if it didn't start. */
     private suspend fun startVoice(chat: Chat): Boolean {
         while (true) {
             delay(TICK)
+            if (chat.disconnected()) {
+                carLeft()
+                return false
+            }
             val screen = phone.claudeScreen()
             val alive = chat.alive()
             val openFor = chat.openedAt?.let { now() - it }
             // For a new chat, voice mode left over from the previous one doesn't count.
-            val ours = chat.voicePresses > 0 || chat.triedAssistant || !chat.fresh
+            val ours = chat.requestedVoice || !chat.fresh
             if (openFor != null && ours && (alive || screen.voiceOpen)) {
                 log("Voice mode is open, " + if (screen.banner != null) "paused" else "microphone ${microphone()}")
                 chat.heard = alive
                 return true
             }
 
-            val mayPress = openFor != null && openFor > LET_CHAT_LOAD && !screen.voiceOpen &&
-                chat.voicePresses < 3 && chat.sinceVoicePress() > 3500
-            val button = if (mayPress) screen.voiceButton else null
             val age = now() - chat.startedAt
-            when {
-                // If it's refused, the button is already gone. Look again on the next round, never tap blindly.
-                button != null -> if (phone.press(button)) {
-                    chat.voicePresses++
-                    chat.voicePressedAt = now()
-                    log("Pressed Claude's voice button")
-                }
-                !chat.triedAssistant && chat.voicePresses == 0 && age > TRY_ASSISTANT_AFTER &&
-                    phone.claudeIsAssistant -> {
-                    chat.triedAssistant = true
-                    log("No voice button found, trying the assistant. Buttons:\n" + screen.describeButtons())
-                    if (!phone.open(Opening.ASSISTANT)) {
-                        problem(CANT_OPEN)
-                        return false
-                    }
-                }
-                age > GIVE_UP_AFTER -> {
-                    log("Gave up starting. Buttons:\n" + screen.describeButtons())
-                    // Claude pressed but no microphone seen: it may well be talking. Follow it instead of failing.
-                    if (chat.voicePresses > 0) return true
-                    problem("Claude opened, but voice mode didn't start")
+            if (age >= GIVE_UP_AFTER) {
+                log("Gave up starting. Buttons:\n" + screen.describeButtons())
+                if (chat.requestedVoice) return true // Keep watching a launch we couldn't confirm.
+                problem("Claude opened, but voice mode didn't start")
+                return false
+            }
+            if (openFor == null || openFor <= LET_CHAT_LOAD || chat.requestedVoice || screen.voiceOpen) continue
+            val target = if (chat.fresh) screen.newChat ?: continue else screen
+
+            val button = target.voiceButton
+            val tryAssistant = age >= TRY_ASSISTANT_AFTER && phone.claudeIsAssistant
+            if (button == null && !tryAssistant) continue
+            if (chat.disconnected(refresh = true)) {
+                carLeft()
+                return false
+            }
+            if (button != null && phone.press(button)) {
+                chat.requestedVoice = true
+                log("Pressed Claude's voice button")
+            } else if (tryAssistant) {
+                log("Couldn't press the voice button, trying the assistant. Buttons:\n" + screen.describeButtons())
+                if (!phone.open(Opening.ASSISTANT)) {
+                    problem(CANT_OPEN)
                     return false
                 }
+                chat.requestedVoice = true
             }
         }
     }
 
-    /** Keeps the conversation going until it's over. True if voice mode has to be started once more. */
-    private suspend fun follow(chat: Chat): Boolean {
+    /** A hang-up always ends this session, even when it happens shortly after launch. */
+    private suspend fun follow(chat: Chat) {
         var lastActive = now()
         var goneSince: Long? = null
         var onScreen = true
@@ -229,13 +232,11 @@ class Talk(
             delay(TICK)
             val screen = phone.claudeScreen()
             handleBanner(screen.banner)
-            if (phase != Phase.TALKING) return false
+            if (phase != Phase.TALKING) return
 
-            if (car.connected()) {
-                chat.inCar = true
-            } else if (chat.inCar) {
+            if (chat.disconnected()) {
                 carLeft()
-                return false
+                return
             }
             if (onScreen == screen.isEmpty) {
                 onScreen = !onScreen
@@ -250,20 +251,13 @@ class Talk(
             val open = alive || screen.voiceOpen
             if (open) lastActive = now()
             // Never heard it at all: fall back to what the screen says.
-            val gone = !open && (chat.heard || (chat.voicePresses > 0 && screen.voiceButton != null))
+            val gone = !open && (chat.heard || (chat.requestedVoice && screen.voiceButton != null))
             val since = if (gone) goneSince ?: now() else null
             goneSince = since
             val goneFor = since?.let { now() - it } ?: 0
-            if (goneFor > 1200 && chat.fresh && !chat.restarted && chat.sinceVoicePress() < EARLY) {
-                // Once only. Closing it again means you closed it.
-                log("Voice mode closed right after starting, starting it again")
-                chat.restarted = true
-                chat.heard = false
-                return true
-            }
             if (goneFor > 2500 || now() - lastActive > QUIET_END) {
                 ended()
-                return false
+                return
             }
             if (!described && screen.banner == null && !screen.isEmpty && now() - chat.startedAt > 6000) {
                 described = true
@@ -271,7 +265,7 @@ class Talk(
             }
             if (now() - chat.startedAt > MAX_LENGTH) {
                 stop()
-                return false
+                return
             }
         }
     }
@@ -459,9 +453,6 @@ class Talk(
 
         /** Claude may still show the previous chat for a moment. Don't press the voice button in that one. */
         const val LET_CHAT_LOAD = 1800L
-
-        /** If voice mode closes this soon after it was started, the chat reloaded under it. Start it again. */
-        const val EARLY = 5500L
 
         /** Nothing listening, playing or paused for this long: the conversation is over. */
         const val QUIET_END = 25000L

@@ -17,6 +17,14 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
     /** Claude isn't on the phone's screen. */
     val isEmpty get() = all.isEmpty()
 
+    /** A deep link can briefly show the previous conversation, which also has a Voice Mode button. */
+    val newChat: ClaudeScreen? by lazy {
+        roots.firstOrNull { root ->
+            val labels = root.all().map { clean(it.label) }.toSet()
+            "talk with claude" in labels || ("ask claude" in labels && "incognito chat" in labels)
+        }?.let { ClaudeScreen(listOf(it)) }
+    }
+
     /** Only a voice window can have a pause banner. An ordinary chat can quote its entire text. */
     val banner: UiNode? by lazy {
         voiceWindows.asSequence().flatMap { it.all() }

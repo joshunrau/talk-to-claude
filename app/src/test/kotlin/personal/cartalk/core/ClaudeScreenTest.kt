@@ -34,6 +34,16 @@ class ClaudeScreenTest {
         assertNull(screen.voiceButton)
     }
 
+    @Test fun `only the blank composer window supplies a new chat voice button`() {
+        root.add(voiceButton())
+        root.add(UiNode(label = "New chat"))
+        assertNull(screen.newChat)
+        val fresh = UiNode().add(UiNode(label = "Ask Claude")).add(UiNode(label = "Incognito chat"))
+        val button = UiNode(label = "Voice Mode", clickable = true, right = 100, bottom = 100)
+        fresh.add(button)
+        assertSame(button, ClaudeScreen(listOf(root, fresh)).newChat?.voiceButton)
+    }
+
     @Test fun `a chat message quoting the banner is not the banner`() {
         val quote = "Earlier you said Claude showed \"$BANNER\" and then asked for an unlock"
         root.add(UiNode(quote, clickable = true, left = 54, top = 500, right = 1026, bottom = 700))

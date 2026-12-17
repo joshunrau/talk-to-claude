@@ -9,7 +9,7 @@ import kotlinx.coroutines.launch
  * Pixel 11 was seen to behave, and no better than that: check on a real phone before trusting it.
  */
 class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> Long) : Phone, Audio, Car, Options {
-    enum class Screen { CLOSED, CHAT, VOICE, PAUSED }
+    enum class Screen { CLOSED, CHAT, NEW_CHAT, VOICE, PAUSED }
 
     /** Told about Claude's screen and about opening it, like the real one. */
     lateinit var talk: Talk
@@ -28,6 +28,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     /** How long Claude takes to open a new chat. */
     var loadTime = 1500L
     var voiceButtonHasName = true
+    var rejectVoicePress = false
     var endButtonHasName = true
     var bannerIsButton = true
     var closesOnBack = true
@@ -112,7 +113,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
                 how == Opening.CURRENT_CHAT && screen != Screen.CLOSED -> later(400) { show(screen) }
                 else -> {
                     openedNew++
-                    later(loadTime) { hangUp() }
+                    later(loadTime) { hangUp(Screen.NEW_CHAT) }
                 }
             }
             talk.handedOff(true, "opened $how")
@@ -129,7 +130,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     }
 
     /** Closes voice mode and leaves the chat open. */
-    fun hangUp() {
+    fun hangUp(next: Screen = Screen.CHAT) {
         alive = false
         later(100) {
             if (!alive && musicWaits) {
@@ -137,7 +138,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
                 music = true
             }
         }
-        show(Screen.CHAT)
+        show(next)
     }
 
     private fun resumeVoice() {
@@ -160,6 +161,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
             Control.END -> hangUp()
             Control.VOICE -> {
                 voicePresses++
+                if (rejectVoicePress) return false
                 later(600) { openVoice() }
             }
             else -> throw AssertionError("pressed the wrong thing: '${node.text}' '${node.label}'")
@@ -193,7 +195,12 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
         val quote = "Earlier you said Claude showed \"$BANNER\" and then asked for an unlock, with or without music"
         root.add(UiNode(quote, clickable = true, left = 54, top = 500, right = 1026, bottom = 700))
         root.add(UiNode("Claude keeps listening until you stop", left = 54, top = 720, right = 1026, bottom = 800))
-        if (screen == Screen.CHAT) root.addChatControls() else root.addVoiceMode(paused = screen == Screen.PAUSED)
+        if (screen == Screen.NEW_CHAT) {
+            root.add(UiNode(label = "Ask Claude"))
+            root.add(UiNode(label = "Incognito chat"))
+        }
+        if (screen == Screen.NEW_CHAT || screen == Screen.CHAT) root.addChatControls()
+        else root.addVoiceMode(paused = screen == Screen.PAUSED)
         return ClaudeScreen(listOf(root))
     }
 

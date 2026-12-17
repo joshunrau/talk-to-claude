@@ -30,10 +30,61 @@ class TalkTest {
 
     @Test fun `an old chat is open and the new one loads slowly, voice still starts in the new one`() = drive {
         phone.show(Screen.CHAT)
-        phone.loadTime = 4500
+        phone.loadTime = 7500
         talk.start(fresh = true)
-        pass(16000)
+        pass(7700)
+        assertEquals(0, phone.voicePresses)
+        pass(8300)
         assertTrue(talking)
+        assertEquals(1, phone.voicePresses)
+    }
+
+    @Test fun `neither button nor assistant starts in an old chat that never reloads`() = drive {
+        phone.show(Screen.CHAT)
+        phone.loadTime = 30000
+        phone.claudeIsAssistant = true
+        talk.start(fresh = true)
+        pass(20000)
+        assertEquals(Phase.PROBLEM, phase)
+        assertEquals(0, phone.voicePresses)
+        assertEquals(0, phone.openedAssistant)
+    }
+
+    @Test fun `a deliberate hang-up soon after launch stays hung up`() = drive {
+        phone.androidAutoGrabsFirst = false
+        talk.start(fresh = true)
+        pass(5000)
+        assertTrue(talking)
+        phone.hangUp()
+        pass(10000)
+        assertFalse(phone.microphoneOpen)
+        assertEquals(1, phone.voicePresses)
+        assertEquals(Phase.IDLE, phase)
+    }
+
+    @Test fun `an unresponsive voice button still times out`() = drive {
+        phone.rejectVoicePress = true
+        talk.start(fresh = true)
+        pass(17000)
+        assertTrue(phone.voicePresses > 0)
+        assertEquals(Phase.PROBLEM, phase)
+        assertFalse(phone.keptAwake)
+        val attempts = phone.voicePresses
+        pass(43000)
+        assertEquals(attempts, phone.voicePresses)
+    }
+
+    @Test fun `unplugging during startup cancels voice and assistant launches`() = drive {
+        phone.loadTime = 5000
+        phone.claudeIsAssistant = true
+        talk.start(fresh = true)
+        pass(1000)
+        phone.inCar = false
+        pass(10000)
+        assertEquals(Phase.IDLE, phase)
+        assertEquals(0, phone.voicePresses)
+        assertEquals(0, phone.openedAssistant)
+        assertFalse(phone.keptAwake)
     }
 
     @Test fun `an old chat is open and loads quickly, one press`() = drive {
