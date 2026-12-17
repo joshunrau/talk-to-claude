@@ -24,9 +24,11 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     override var autoResume = true
     override var inPhoneCall = false
     var inCar = true
+    var handsFree = true
 
     /** How long Claude takes to open a new chat. */
     var loadTime = 1500L
+    var voiceStartTime = 600L
     var voiceButtonHasName = true
     var rejectVoicePress = false
     var endButtonHasName = true
@@ -107,6 +109,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
             hidden = false
             when {
                 how == Opening.ASSISTANT -> {
+                    if (!talk.mayInvokeAssistant()) return@later
                     openedAssistant++
                     later(800) { openVoice() }
                 }
@@ -162,7 +165,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
             Control.VOICE -> {
                 voicePresses++
                 if (rejectVoicePress) return false
-                later(600) { openVoice() }
+                later(voiceStartTime) { openVoice() }
             }
             else -> throw AssertionError("pressed the wrong thing: '${node.text}' '${node.label}'")
         }
@@ -246,7 +249,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     override val musicJustStarted get() = musicStartedAt?.let { now() - it < 2500 } ?: false
     override var promptPlaying = false
         private set
-    override val callSound get() = alive
+    override val callSound get() = handsFree && alive
     override val microphoneOpen get() = alive && screen != Screen.PAUSED
     override var onMusicStarted: () -> Unit = {}
 
