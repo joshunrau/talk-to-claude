@@ -97,6 +97,16 @@ class ClaudeScreenTest {
         assertNull(screen.banner)
     }
 
+    @Test fun `a compact pause card can have an unlabeled close button beside the text`() {
+        val text = UiNode(BANNER, left = 150, top = 40, right = 750, bottom = 140)
+        val card = UiNode(clickable = true, left = 50, top = 20, right = 900, bottom = 160).add(text)
+        root.add(sheet().add(card))
+        assertNull(screen.banner)
+        card.add(UiNode(clickable = true, left = 765, top = 30, right = 885, bottom = 150))
+        assertSame(text, screen.banner)
+        assertSame(card, ClaudeScreen.bannerButton(text))
+    }
+
     @Test fun `a gesture needs a target with its center on screen`() {
         val banner = UiNode(BANNER, left = 50, top = -135, right = 410, bottom = 15)
         assertFalse(banner.canTouch(1080, 2424))

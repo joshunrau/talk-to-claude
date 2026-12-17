@@ -20,13 +20,13 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
         }?.let { ClaudeScreen(listOf(it)) }
     }
 
-    /** A chat behind the voice sheet can quote the entire banner. Look for the card's own Dismiss control. */
+    /** A chat behind the voice sheet can quote the banner. Require a separate control on the same compact card. */
     val banner: UiNode? by lazy {
         voiceWindows.asSequence().flatMap { it.all() }
             .filter { it.width > 0 && it.height > 0 && (isBanner(it.text) || isBanner(it.label)) }
             .filter { text ->
                 text.andParents().take(5).takeWhile { it.height <= text.height * 3 }
-                    .any { card -> card.all().any { clean(it.label) == "dismiss" } }
+                    .any { card -> card.all().any { it.isDismissFor(text, card) } }
             }
             .minByOrNull { it.area }
     }
@@ -83,6 +83,14 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
         private fun isBanner(s: String): Boolean {
             val text = clean(s)
             return text.length <= 90 && "tap to resume" in text && ("paused" in text || "audio" in text)
+        }
+
+        private fun UiNode.isDismissFor(message: UiNode, card: UiNode): Boolean {
+            if (this === message || this === card) return false
+            if (clean(label) == "dismiss") return true
+            // Some versions expose the close icon only as a small button beside the pause message.
+            return clickable && enabled && width in 1..card.height && height in 1..card.height &&
+                left >= message.right && right <= card.right && centerY in message.top..message.bottom
         }
 
         private val whitespace = Regex("\\s+")
