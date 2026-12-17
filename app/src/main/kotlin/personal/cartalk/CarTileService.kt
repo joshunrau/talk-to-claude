@@ -162,16 +162,8 @@ internal class TileSession(context: Context, private val talk: Talk) {
             }
         }
 
-        override fun onPause() {
-            // Android Auto can send a hand-off pause while buffering. Once playing, always honor Pause.
-            if (talk.state.value.phase == Phase.STARTING && who() == AndroidPhone.ANDROID_AUTO &&
-                SystemClock.elapsedRealtime() - talk.startedAt < IGNORE_PAUSE_FOR
-            ) {
-                Report.add("Car: ignored pause while opening")
-                return
-            }
-            end("pause")
-        }
+        // The driver's button sends Pause even while the tile says "Opening Claude".
+        override fun onPause() = end("pause")
 
         override fun onStop() = end("stop")
 
@@ -194,9 +186,6 @@ internal class TileSession(context: Context, private val talk: Talk) {
 
         /** Android Auto can press play by itself when a drive starts. That must never start Claude. */
         const val IGNORE_PLAY_FOR = 3000
-
-        /** Android Auto may also send pause while it switches over to Claude's audio. */
-        const val IGNORE_PAUSE_FOR = 4000
 
         const val ACTIONS = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or

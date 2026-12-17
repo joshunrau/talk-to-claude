@@ -65,6 +65,13 @@ class TileSessionTest {
         awaitState(PlaybackState.STATE_PAUSED)
     }
 
+    @Test fun theCarPauseButtonCancelsWhileOpening() {
+        controller.transportControls.playFromMediaId("new", null)
+        awaitState(PlaybackState.STATE_BUFFERING)
+        controller.transportControls.pause()
+        awaitState(PlaybackState.STATE_PAUSED)
+    }
+
     private fun awaitState(expected: Int) {
         val deadline = SystemClock.elapsedRealtime() + 2500
         while (controller.playbackState?.state != expected && SystemClock.elapsedRealtime() < deadline) {
