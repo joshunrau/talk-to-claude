@@ -630,6 +630,41 @@ class TalkTest {
         assertEquals(1, phone.taps)
     }
 
+    @Test fun `a power-button session after a tile stop resumes after directions`() = drive {
+        startTalking()
+        talk.stop()
+        pass(8000)
+        assertFalse(phone.alive)
+        phone.openVoice()
+        pass(10000)
+        assertEquals(Screen.VOICE, phone.screen)
+        phone.say(3000)
+        pass(10000)
+        assertEquals(Screen.VOICE, phone.screen)
+    }
+
+    @Test fun `the passive watcher exits on disconnect even when the banner persists`() = drive {
+        phone.openVoice()
+        pass(500)
+        assertTrue(phone.screenReads > 0)
+        phone.inCar = false
+        pass(5000)
+        val reads = phone.screenReads
+        pass(60000)
+        assertEquals(reads, phone.screenReads)
+        assertEquals(0, phone.taps)
+    }
+
+    @Test fun `the passive watcher exits after exhausting resume attempts`() = drive {
+        phone.rejectResume = true
+        phone.openVoice()
+        pass(60000)
+        assertEquals(Screen.PAUSED, phone.screen)
+        val reads = phone.screenReads
+        pass(60000)
+        assertEquals(reads, phone.screenReads)
+    }
+
     @Test fun `the car goes off with Claude opened by the power button, left paused`() = drive {
         phone.openVoice()
         pass(10000)

@@ -33,6 +33,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     var rejectVoicePress = false
     var endButtonHasName = true
     var bannerIsButton = true
+    var rejectResume = false
     var closesOnBack = true
 
     /** Android Auto takes the audio the first time voice mode opens. */
@@ -66,6 +67,8 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     var taps = 0
         private set
     var touches = 0
+        private set
+    var screenReads = 0
         private set
     var voicePresses = 0
         private set
@@ -160,7 +163,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
             return false
         }
         when (node.source) {
-            Control.BANNER -> resumeVoice()
+            Control.BANNER -> if (rejectResume) return false else resumeVoice()
             Control.END -> hangUp()
             Control.VOICE -> {
                 voicePresses++
@@ -192,6 +195,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     private enum class Control { BANNER, END, VOICE }
 
     override fun claudeScreen(): ClaudeScreen {
+        screenReads++
         val screen = seenScreen
         if (screen == Screen.CLOSED || hidden) return ClaudeScreen()
         val root = UiNode(right = 1080, bottom = 2424)

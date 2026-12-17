@@ -406,6 +406,8 @@ class Talk(
 
     private fun closed(ok: Boolean, detail: String) {
         log(if (ok) "Voice mode is closed" else "Voice mode may still be open")
+        // The watcher ignores screen events during STOPPING. This may be its only chance to observe silence.
+        microphoneClosedSinceStop = ok && !audio.microphoneOpen
         noPlainPlayUntil = now() + 2500
         phone.keepAwake(false)
         set(Phase.IDLE, if (ok) detail else "Claude may still be listening")
@@ -415,6 +417,7 @@ class Talk(
     private fun ended() {
         log("Conversation over")
         markStopped()
+        microphoneClosedSinceStop = !audio.microphoneOpen
         phone.keepAwake(false)
         set(Phase.IDLE)
     }
@@ -438,21 +441,25 @@ class Talk(
      * driver just ended the conversation.
      */
     private suspend fun watchClaude() {
-        while (!busy && phase != Phase.STOPPING && phone.helperOn) {
-            val banner = phone.claudeScreen().banner
-            if (driverIsDone(banner)) return
+        while (!busy && phase != Phase.STOPPING && phone.helperOn && options.autoResume && car.connected()) {
+            val screen = phone.claudeScreen()
+            if (driverIsDone(screen)) return
+            val banner = screen.banner
             if (banner == null && !audio.microphoneOpen) policy.reset(now())
             handleBanner(banner)
-            if (banner == null || !options.autoResume) return
+            if (banner == null || policy.done) return
             delay(TICK)
         }
     }
 
     /** True from the moment the driver ends a conversation until voice mode is opened again. */
-    private fun driverIsDone(banner: UiNode?): Boolean {
+    private fun driverIsDone(screen: ClaudeScreen): Boolean {
         if (!stopped) return false
         if (!audio.microphoneOpen) microphoneClosedSinceStop = true
-        else if (microphoneClosedSinceStop && banner == null) stopped = false
+        else if (microphoneClosedSinceStop && screen.voiceOpen && screen.banner == null) {
+            stopped = false
+            policy.reset(now())
+        }
         return stopped
     }
 
