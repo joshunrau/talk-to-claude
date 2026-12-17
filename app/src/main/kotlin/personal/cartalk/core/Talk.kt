@@ -27,7 +27,7 @@ class Talk(
 ) {
     enum class Phase { IDLE, STARTING, TALKING, STOPPING, PROBLEM }
 
-    data class State(val phase: Phase, val detail: String = "") {
+    data class State(val phase: Phase, val detail: String = "", val fresh: Boolean = true) {
         val busy get() = phase == Phase.STARTING || phase == Phase.TALKING
     }
 
@@ -471,7 +471,7 @@ class Talk(
     }
 
     private fun set(phase: Phase, detail: String = "") {
-        _state.value = State(phase, detail)
+        _state.value = State(phase, detail, fresh = chat?.fresh ?: true)
         audio.claudeIsOn(phase == Phase.TALKING)
     }
 

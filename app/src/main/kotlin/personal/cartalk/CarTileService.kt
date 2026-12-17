@@ -23,26 +23,16 @@ import personal.cartalk.core.Talk.Phase
  * is one, with two items to choose from and a pause button that ends the conversation. It never plays any sound.
  */
 class CarTileService : MediaBrowserService() {
-    private val scope = MainScope()
-    private val talk by lazy { app.talk }
-    private lateinit var session: MediaSession
-    private var connectedAt = 0L
-    private var ignoredOnePlay = false
+    private lateinit var tile: TileSession
 
     override fun onCreate() {
         super.onCreate()
-        connectedAt = SystemClock.elapsedRealtime()
-        session = MediaSession(this, "TalkToClaude")
-        session.setCallback(Buttons())
-        sessionToken = session.sessionToken
-        show(talk.state.value)
-        session.isActive = true
-        scope.launch { talk.state.collect(::show) }
+        tile = TileSession(this, app.talk)
+        sessionToken = tile.token
     }
 
     override fun onDestroy() {
-        scope.cancel()
-        session.release()
+        tile.release()
         super.onDestroy()
     }
 
@@ -80,6 +70,42 @@ class CarTileService : MediaBrowserService() {
         return MediaItem(description.build(), flag)
     }
 
+    private companion object {
+        const val ROOT = "root"
+        const val TAB = "claude"
+        val CALLERS = setOf(
+            AndroidPhone.ANDROID_AUTO,
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.mediasimulator",
+        )
+    }
+}
+
+private const val NEW_CHAT = "new"
+private const val CURRENT_CHAT = "current"
+
+/** Android's media controls and the conversation they operate, independent of the browser connection. */
+internal class TileSession(context: Context, private val talk: Talk) {
+    private val scope = MainScope()
+    private val session = MediaSession(context, "TalkToClaude")
+    private val connectedAt = SystemClock.elapsedRealtime()
+    private var ignoredOnePlay = false
+    private val newArt by lazy { context.picture(R.drawable.art_talk, 320) }
+    private val currentArt by lazy { context.picture(R.drawable.art_continue, 320) }
+    val token: MediaSession.Token get() = session.sessionToken
+
+    init {
+        session.setCallback(Buttons())
+        show(talk.state.value)
+        session.isActive = true
+        scope.launch { talk.state.collect(::show) }
+    }
+
+    fun release() {
+        scope.cancel()
+        session.release()
+    }
+
     private fun show(state: Talk.State) {
         val (title, subtitle, playback) = when (state.phase) {
             Phase.STARTING -> Triple("Opening Claude", "One moment", PlaybackState.STATE_BUFFERING)
@@ -90,12 +116,12 @@ class CarTileService : MediaBrowserService() {
         }
         session.setMetadata(
             MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, NEW_CHAT)
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, if (state.fresh) NEW_CHAT else CURRENT_CHAT)
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
                 .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
-                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, if (state.fresh) newArt else currentArt)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, -1)
                 .build(),
         )
@@ -106,10 +132,9 @@ class CarTileService : MediaBrowserService() {
         session.setPlaybackState(playbackState.build())
     }
 
-    private val art by lazy { picture(R.drawable.art_talk, 320) }
-
     private inner class Buttons : MediaSession.Callback() {
         override fun onPlayFromMediaId(id: String, extras: Bundle?) {
+            if (id != NEW_CHAT && id != CURRENT_CHAT) return
             Report.add("Car: chose $id")
             talk.start(fresh = id != CURRENT_CHAT)
         }
@@ -137,16 +162,21 @@ class CarTileService : MediaBrowserService() {
             }
         }
 
-        override fun onPause() = end("pause")
+        override fun onPause() {
+            // Android Auto can send a hand-off pause while buffering. Once playing, always honor Pause.
+            if (talk.state.value.phase == Phase.STARTING && who() == AndroidPhone.ANDROID_AUTO &&
+                SystemClock.elapsedRealtime() - talk.startedAt < IGNORE_PAUSE_FOR
+            ) {
+                Report.add("Car: ignored pause while opening")
+                return
+            }
+            end("pause")
+        }
 
         override fun onStop() = end("stop")
 
         private fun end(what: String) {
             if (!talk.busy) return
-            if (SystemClock.elapsedRealtime() - talk.startedAt < IGNORE_PAUSE_FOR) {
-                Report.add("Car: ignored $what right after starting")
-                return
-            }
             Report.add("Car: $what from ${who()}")
             talk.stop()
         }
@@ -160,16 +190,7 @@ class CarTileService : MediaBrowserService() {
     }
 
     private companion object {
-        const val ROOT = "root"
-        const val TAB = "claude"
-        const val NEW_CHAT = "new"
-        const val CURRENT_CHAT = "current"
         const val TITLE = "Talk to Claude"
-        val CALLERS = setOf(
-            AndroidPhone.ANDROID_AUTO,
-            "com.google.android.googlequicksearchbox",
-            "com.google.android.mediasimulator",
-        )
 
         /** Android Auto can press play by itself when a drive starts. That must never start Claude. */
         const val IGNORE_PLAY_FOR = 3000
@@ -180,13 +201,13 @@ class CarTileService : MediaBrowserService() {
         const val ACTIONS = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
             PlaybackState.ACTION_PLAY_FROM_MEDIA_ID or PlaybackState.ACTION_PLAY_FROM_SEARCH
-
-        fun Context.picture(id: Int, size: Int): Bitmap {
-            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val drawable = checkNotNull(getDrawable(id))
-            drawable.setBounds(0, 0, size, size)
-            drawable.draw(Canvas(bitmap))
-            return bitmap
-        }
     }
+}
+
+private fun Context.picture(id: Int, size: Int): Bitmap {
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val drawable = checkNotNull(getDrawable(id))
+    drawable.setBounds(0, 0, size, size)
+    drawable.draw(Canvas(bitmap))
+    return bitmap
 }

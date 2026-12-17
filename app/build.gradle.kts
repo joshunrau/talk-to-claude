@@ -58,6 +58,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets {
+        getByName("test").kotlin.srcDir("src/sharedTest/kotlin")
+        getByName("androidTest").kotlin.srcDir("src/sharedTest/kotlin")
+    }
+
     lint {
         // Declaring this would also offer the app for "play ..." voice requests. Undecided, so it warns for now.
         warning += "MissingIntentFilterForMediaSearch"
