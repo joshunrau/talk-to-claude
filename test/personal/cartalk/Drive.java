@@ -48,6 +48,9 @@ public class Drive {
     test("power button in the car, music on: banner handled too",()->{Phone.music=true;Phone.voice();Handler.run(10000);check(Phone.screen==Phone.Screen.VOICE,"voice");check(Phone.taps==1,"pressed");});
     test("Claude used at home: never touched",()->{Phone.inCar=false;Phone.voice();Handler.run(60000);check(Phone.taps==0,"no presses");check(Phone.screen==Phone.Screen.PAUSED,"left alone");});
     test("auto-resume switched off: never pressed",()->{t.setAutoResume(false);get();check(Phone.taps==0,"no presses");t.setAutoResume(true);});
+    test("the car goes off mid-chat: Claude stops listening",()->{get();Handler.run(9000);int taps=Phone.taps;Phone.inCar=false;Phone.show(Phone.Screen.PAUSED);Handler.run(5000);check(!Phone.alive,"voice mode closed");check(t.phase()==Talk.Phase.IDLE,"ready");check(Phone.taps==taps,"never resumed");});
+    test("the car goes off with Claude opened by the power button: left paused",()->{Phone.voice();Handler.run(10000);int taps=Phone.taps;Phone.inCar=false;Phone.show(Phone.Screen.PAUSED);Handler.run(20000);check(Phone.taps==taps,"never resumed");});
+    test("started on the phone without a car: keeps going",()->{Phone.inCar=false;get();Handler.run(60000);check(talking(),"talking");});
     test("start pressed twice: opens once",()->{t.start(true);t.start(true);Handler.run(8000);check(Phone.openedNew==1,"once");});
     test("stop, then start again",()->{get();t.stop();Handler.run(5000);t.start(true);Handler.run(8000);check(talking(),"talking");});
     test("an old chat is open and the new one loads slowly: voice still starts in the new one",()->{Phone.screen=Phone.Screen.CHAT;Phone.loadTime=4500;t.start(true);Handler.run(16000);check(talking(),"talking");});

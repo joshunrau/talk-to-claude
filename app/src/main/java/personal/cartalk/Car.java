@@ -14,6 +14,12 @@ final class Car {
 
     Car(Context c) { context = c; }
 
+    /** Asks Android Auto again instead of trusting an answer from up to three seconds ago. */
+    boolean connectedNow() {
+        checkedAt = -100000;
+        return connected();
+    }
+
     boolean connected() {
         long now = SystemClock.elapsedRealtime();
         if (now - checkedAt < 3000) return connected;

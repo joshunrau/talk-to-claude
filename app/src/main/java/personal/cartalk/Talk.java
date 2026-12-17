@@ -76,6 +76,8 @@ final class Talk {
     private boolean wasOnScreen;
     /** The driver ended it. Don't bring Claude back until voice mode is opened again. */
     private boolean stopped;
+    /** The car was connected at some point in this conversation, so the conversation ends with the drive. */
+    private boolean inCar;
     private long talkingSince;
     private long noPlainPlayUntil;
     /** Goes up with every start and stop, so leftover timers from an earlier one do nothing. */
@@ -164,6 +166,7 @@ final class Talk {
         voicePresses = 0;
         triedAssistant = opened = describedVoice = stopped = false;
         wasOnScreen = true;
+        inCar = car.connectedNow();
         newChat = fresh;
         heardVoice = restarted = false;
         micBefore = sound.microphoneOpen();
@@ -218,6 +221,15 @@ final class Talk {
         if (SystemClock.elapsedRealtime() - talkingSince <= 1500) return;
         Report.add("You started music, closing Claude's voice mode");
         close("Back to your music");
+    }
+
+    /**
+     * Android Auto pauses Claude when the car goes off. Pressing "Tap to resume" then would leave the phone listening
+     * after the driver has walked away.
+     */
+    private void carLeft() {
+        Report.add("The car disconnected, closing Claude's voice mode");
+        close("Stopping Claude");
     }
 
     /** Where an attempt to close voice mode has got to. */
@@ -409,6 +421,11 @@ final class Talk {
                 sound.promptPlaying(), sound.inPhoneCall());
         switch (a) {
             case TAP:
+                // Without the car, only a conversation that never was in the car is resumed.
+                if ((inCar || phase != Phase.TALKING) && !car.connectedNow()) {
+                    if (phase == Phase.TALKING) carLeft();
+                    break;
+                }
                 UiNode b = ClaudeScreen.bannerButton(banner);
                 boolean ok = b != null ? h.press(b) : h.touch(banner);
                 Report.add("Pressed \"Tap to resume\" (" + (b != null ? "button" : "touch") + "): " + ok);
@@ -426,6 +443,12 @@ final class Talk {
     }
 
     private void stepTalking(ClaudeScreen s, UiNode banner, long now) {
+        if (car.connected()) {
+            inCar = true;
+        } else if (inCar) {
+            carLeft();
+            return;
+        }
         boolean onScreen = !s.isEmpty();
         if (onScreen != wasOnScreen) {
             wasOnScreen = onScreen;
