@@ -41,6 +41,14 @@ class ClaudeScreenTest {
         assertNull(screen.banner)
     }
 
+    @Test fun `short and exact quotes in a chat cannot trigger a resume`() {
+        root.add(UiNode("It says audio paused. Tap to resume.", clickable = true, right = 700, bottom = 100))
+        root.add(UiNode(BANNER, clickable = true, right = 700, bottom = 200))
+        assertFalse(screen.voiceOpen)
+        assertNull(screen.banner)
+        assertNull(ClaudeScreen(listOf(root, sheet())).banner)
+    }
+
     @Test fun `the banner press goes to its card`() {
         val text = UiNode(BANNER, left = 181, top = 1430, right = 860, bottom = 1530)
         val card = UiNode(clickable = true, left = 56, top = 1403, right = 1025, bottom = 1555).add(text)
@@ -56,6 +64,13 @@ class ClaudeScreenTest {
         root.add(sheet().add(card))
 
         assertNull(ClaudeScreen.bannerButton(text))
+    }
+
+    @Test fun `a gesture needs a target with its center on screen`() {
+        val banner = UiNode(BANNER, left = 50, top = -135, right = 410, bottom = 15)
+        assertFalse(banner.canTouch(1080, 2424))
+        assertFalse(UiNode(left = 900, right = 1260, bottom = 100).canTouch(1080, 2424))
+        assertTrue(UiNode(left = 50, right = 410, bottom = 150).canTouch(1080, 2424))
     }
 
     @Test fun `recognises open voice mode with a curly apostrophe`() {
@@ -99,7 +114,7 @@ class ClaudeScreenTest {
     private fun muteButton() =
         UiNode(label = "Mute Claude\u2019s voice", clickable = true, left = 759, top = 2197, right = 885, bottom = 2323)
 
-    private fun sheet() = UiNode(clickable = true, top = 1045, right = 1080, bottom = 2424)
+    private fun sheet() = UiNode(clickable = true, top = 1045, right = 1080, bottom = 2424).add(muteButton())
 
     private companion object {
         const val BANNER = "Paused while another app is using audio. Tap to resume."

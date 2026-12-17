@@ -37,6 +37,7 @@ class Talk(
     private val phase get() = state.value.phase
 
     private val policy = ResumePolicy()
+    private var touchedBanner = false
     private var chat: Chat? = null
 
     /** The running conversation, or the closing of it. A new one always replaces it. */
@@ -109,6 +110,7 @@ class Talk(
 
         val chat = Chat(fresh).also { this.chat = it }
         stopped = false
+        touchedBanner = false
         policy.reset(now())
         set(Phase.STARTING, "Opening Claude")
         phone.keepAwake(true)
@@ -275,6 +277,7 @@ class Talk(
     }
 
     private fun handleBanner(banner: UiNode?) {
+        if (banner == null) touchedBanner = false
         if (!options.autoResume) return
         val action = policy.next(
             now(), banner != null, audio.musicPlaying, audio.musicJustStarted, audio.promptPlaying, audio.inPhoneCall,
@@ -298,7 +301,10 @@ class Talk(
             return
         }
         val button = ClaudeScreen.bannerButton(banner)
-        val ok = if (button != null) phone.press(button) else phone.touch(banner)
+        // A gesture can land on a different control while Android is still showing us the old banner.
+        // Wait until it has disappeared before allowing another coordinate tap.
+        if (button == null && touchedBanner) return
+        val ok = if (button != null) phone.press(button) else phone.touch(banner).also { touchedBanner = it }
         log("Pressed \"Tap to resume\" (${if (button != null) "button" else "touch"}): $ok")
     }
 

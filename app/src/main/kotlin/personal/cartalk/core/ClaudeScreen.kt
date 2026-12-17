@@ -5,14 +5,23 @@ import java.util.Locale
 /** Finds the few controls this app may press on Claude's screen. Always by wording, never by position alone. */
 class ClaudeScreen(roots: List<UiNode> = emptyList()) {
     private val all = roots.flatMap { it.all() }
+    private val voiceWindows by lazy {
+        roots.filter { root ->
+            root.all().any { node ->
+                val label = clean(node.label).replace('\u2019', '\'')
+                label == "audio output" || VOICE_MODE_ONLY.any(label::startsWith)
+            }
+        }
+    }
 
     /** Claude isn't on the phone's screen. */
     val isEmpty get() = all.isEmpty()
 
-    /** "Paused while another app is using audio. Tap to resume." The smallest element with that wording. */
+    /** Only a voice window can have a pause banner. An ordinary chat can quote its entire text. */
     val banner: UiNode? by lazy {
-        all.filter { (isBanner(it.text) || isBanner(it.label)) && it.width > 0 && it.height > 0 }
-            .reduceOrNull { best, next -> if (next.area <= best.area) next else best }
+        voiceWindows.asSequence().flatMap { it.all() }
+            .filter { it.width > 0 && it.height > 0 && (isBanner(it.text) || isBanner(it.label)) }
+            .minByOrNull { it.area }
     }
 
     /** The control that starts voice mode. The lowest one wins, so a chat message can't be taken for it. */
@@ -22,12 +31,7 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
     val endButton: UiNode? get() = lowest(END)
 
     /** Voice mode is open, going by controls that only voice mode has. */
-    val voiceOpen: Boolean by lazy {
-        banner != null || all.any { node ->
-            val label = clean(node.label).replace('\u2019', '\'')
-            label == "audio output" || VOICE_MODE_ONLY.any(label::startsWith)
-        }
-    }
+    val voiceOpen get() = voiceWindows.isNotEmpty()
 
     /** Only fixed control names may reach the report or Android log. Labels can contain chat titles. */
     fun describeButtons(): String =
@@ -62,13 +66,11 @@ class ClaudeScreen(roots: List<UiNode> = emptyList()) {
             banner.andParents().take(5)
                 .firstOrNull { it.clickable && it.enabled && it.height <= maxOf(banner.height * 3, 1) }
 
-        private fun isBanner(s: String): Boolean {
-            val text = clean(s)
-            // A long text that happens to quote the banner (a chat message, say) is not the banner.
-            return text.length <= 90 && "tap to resume" in text && ("paused" in text || "audio" in text)
-        }
+        private fun isBanner(s: String) =
+            clean(s).removeSuffix(".") == "paused while another app is using audio. tap to resume"
 
-        private fun clean(s: String) = s.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        private val whitespace = Regex("\\s+")
+        private fun clean(s: String) = s.trim().lowercase(Locale.ROOT).replace(whitespace, " ")
 
         private val UiNode.area get() = width.toLong() * height
 
