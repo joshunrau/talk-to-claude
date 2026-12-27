@@ -1,7 +1,7 @@
 package personal.cartalk.core
 
 /** The ways this app opens Claude. */
-enum class Opening { NEW_CHAT, CURRENT_CHAT, ASSISTANT }
+enum class Opening { NEW_CHAT, CURRENT_CHAT, PROJECT, ASSISTANT }
 
 /** The phone and the Claude app on it. */
 interface Phone {
@@ -25,8 +25,11 @@ interface Phone {
     fun touch(node: UiNode): Boolean
     fun goBack()
 
-    /** Brings Claude up. [Talk.handedOff] reports how that went. False if Android refused right away. */
-    fun open(how: Opening): Boolean
+    /**
+     * Brings Claude up. [Talk.handedOff] reports how that went. False if Android refused right away. [project] says
+     * which one to open for [Opening.PROJECT].
+     */
+    fun open(how: Opening, project: Project? = null): Boolean
     fun keepAwake(on: Boolean)
 }
 
@@ -68,4 +71,7 @@ interface Car {
 interface Options {
     /** Press "Tap to resume" for the driver. */
     var autoResume: Boolean
+
+    /** Projects on the car's screen, in the order they were pinned. */
+    var pinned: List<Project>
 }

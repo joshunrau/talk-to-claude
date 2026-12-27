@@ -9,7 +9,7 @@ import kotlinx.coroutines.launch
  * Pixel 11 was seen to behave, and no better than that: check on a real phone before trusting it.
  */
 class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> Long) : Phone, Audio, Car, Options {
-    enum class Screen { CLOSED, CHAT, NEW_CHAT, VOICE, PAUSED }
+    enum class Screen { CLOSED, CHAT, NEW_CHAT, PROJECT, SESSION, VOICE, PAUSED }
 
     /** Told about Claude's screen and about opening it, like the real one. */
     lateinit var talk: Talk
@@ -22,6 +22,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     override var locked = false
     override var screenOn = true
     override var autoResume = true
+    override var pinned = emptyList<Project>()
     override var inPhoneCall = false
     var inCar = true
     var handsFree = true
@@ -31,6 +32,11 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     var voiceStartTime = 600L
     var voiceButtonHasName = true
     var rejectVoicePress = false
+
+    /** What Claude calls the project that its link opens. */
+    var projectName = "Boat plans"
+    var projectHasVoiceButton = false
+    var ignoredSessionPresses = 0
     var ignoredVoicePresses = 0
     var endButtonHasName = true
     var bannerIsButton = true
@@ -73,6 +79,14 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
         private set
     var voicePresses = 0
         private set
+    var sessionPresses = 0
+        private set
+
+    /** Where Claude was when its voice button was pressed. */
+    var voiceStartedFrom: Screen? = null
+        private set
+    var openedProject: Project? = null
+        private set
     var backs = 0
         private set
     var openedNew = 0
@@ -110,7 +124,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
 
     private val seenScreen get() = shown.lastOrNull { it.first <= now() - staleFor }?.second ?: screen
 
-    override fun open(how: Opening): Boolean {
+    override fun open(how: Opening, project: Project?): Boolean {
         later(300) {
             hidden = false
             when {
@@ -118,6 +132,10 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
                     if (!talk.mayInvokeAssistant()) return@later
                     openedAssistant++
                     later(800) { openVoice() }
+                }
+                how == Opening.PROJECT -> {
+                    openedProject = checkNotNull(project)
+                    later(loadTime) { hangUp(Screen.PROJECT) }
                 }
                 how == Opening.CURRENT_CHAT && screen != Screen.CLOSED -> later(400) { show(screen) }
                 else -> {
@@ -170,9 +188,14 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
             Control.END -> hangUp()
             Control.VOICE -> {
                 voicePresses++
+                voiceStartedFrom = screen
                 if (rejectVoicePress) return false
                 if (voicePresses <= ignoredVoicePresses) return true
                 later(voiceStartTime) { openVoice() }
+            }
+            Control.SESSION -> {
+                sessionPresses++
+                if (sessionPresses > ignoredSessionPresses) later(800) { show(Screen.SESSION) }
             }
             else -> throw AssertionError("pressed the wrong thing: '${node.text}' '${node.label}'")
         }
@@ -196,16 +219,22 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
         keptAwake = on
     }
 
-    private enum class Control { BANNER, END, VOICE }
+    private enum class Control { BANNER, END, VOICE, SESSION }
 
     override fun claudeScreen(): ClaudeScreen {
         screenReads++
         val screen = seenScreen
         if (screen == Screen.CLOSED || hidden) return ClaudeScreen()
         val root = UiNode(right = 1080, bottom = 2424)
+        if (screen == Screen.PROJECT || screen == Screen.SESSION) {
+            if (screen == Screen.PROJECT) root.addProjectPage()
+            if (screen == Screen.SESSION || (projectHasVoiceButton && openedProject?.threaded != true)) root.addChatControls()
+            return ClaudeScreen(listOf(root))
+        }
         val quote = "Earlier you said Claude showed \"$BANNER\" and then asked for an unlock, with or without music"
         root.add(UiNode(quote, clickable = true, left = 54, top = 500, right = 1026, bottom = 700))
         root.add(UiNode("Claude keeps listening until you stop", left = 54, top = 720, right = 1026, bottom = 800))
+        if (screen == Screen.CHAT) root.add(UiNode(label = "Copy message", left = 54, top = 820, right = 120, bottom = 880))
         if (screen == Screen.NEW_CHAT) {
             root.add(UiNode(label = "Ask Claude"))
             root.add(UiNode(label = "Incognito chat"))
@@ -213,6 +242,32 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
         if (screen == Screen.NEW_CHAT || screen == Screen.CHAT) root.addChatControls()
         else root.addVoiceMode(paused = screen == Screen.PAUSED)
         return ClaudeScreen(listOf(root))
+    }
+
+    /** As seen on a Pixel 10 Pro XL with Claude 1.261223.19. */
+    private fun UiNode.addThreadedProjectPage() {
+        add(
+            UiNode(clickable = true, left = 198, top = 183, right = 578, bottom = 315)
+                .add(UiNode(projectName, left = 319, top = 215, right = 556, bottom = 282)),
+        )
+        add(
+            UiNode(clickable = true, left = 911, top = 183, right = 1043, bottom = 315)
+                .add(UiNode(label = "Open overview", left = 940, top = 210, right = 1010, bottom = 280)),
+        )
+        add(UiNode("New session", clickable = true, left = 127, top = 350, right = 992, bottom = 482))
+        add(UiNode(label = "Copy message", clickable = true, left = 54, top = 500, right = 120, bottom = 560))
+        addChatControls()
+    }
+
+    private fun UiNode.addProjectPage() {
+        if (openedProject?.threaded == true) return addThreadedProjectPage()
+        add(UiNode(projectName, left = 54, top = 200, right = 700, bottom = 280))
+        add(UiNode("New chat", clickable = true, left = 54, top = 600, right = 1026, bottom = 700))
+        if (projectHasVoiceButton) return
+        add(
+            UiNode(clickable = true, left = 700, top = 2200, right = 1040, bottom = 2320, source = Control.SESSION)
+                .add(UiNode("New session", left = 760, top = 2230, right = 1000, bottom = 2290)),
+        )
     }
 
     private fun UiNode.addChatControls() {

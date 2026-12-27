@@ -15,23 +15,26 @@ import android.service.media.MediaBrowserService
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import personal.cartalk.core.Options
 import personal.cartalk.core.Talk
 import personal.cartalk.core.Talk.Phase
 
 /**
  * The tile on the car's screen. Android Auto shows sideloaded apps on a real car only if they are media apps, so this
- * is one, with two items to choose from and a pause button that ends the conversation. It never plays any sound.
+ * is one, with a few items to choose from and a pause button that ends the conversation. It never plays any sound.
  */
 class CarTileService : MediaBrowserService() {
     private lateinit var tile: TileSession
 
     override fun onCreate() {
         super.onCreate()
-        tile = TileSession(this, app.talk)
+        tile = TileSession(this, app.talk, app.options)
         sessionToken = tile.token
+        running = this
     }
 
     override fun onDestroy() {
+        if (running === this) running = null
         tile.release()
         super.onDestroy()
     }
@@ -55,7 +58,9 @@ class CarTileService : MediaBrowserService() {
                 TAB -> listOf(
                     item(NEW_CHAT, "Talk to Claude", "New chat", R.drawable.art_talk, MediaItem.FLAG_PLAYABLE),
                     item(CURRENT_CHAT, "Keep talking", "Last open chat", R.drawable.art_continue, MediaItem.FLAG_PLAYABLE),
-                )
+                ) + app.options.pinned.map {
+                    item(PROJECT + it.id, it.name, "Pinned project", R.drawable.art_project, MediaItem.FLAG_PLAYABLE)
+                }
                 else -> emptyList()
             },
         )
@@ -70,10 +75,17 @@ class CarTileService : MediaBrowserService() {
         return MediaItem(description.build(), flag)
     }
 
-    private companion object {
-        const val ROOT = "root"
-        const val TAB = "claude"
-        val CALLERS = setOf(
+    companion object {
+        private const val ROOT = "root"
+        private const val TAB = "claude"
+        private var running: CarTileService? = null
+
+        /** Shows a change to the pinned projects on a car screen that is already connected. */
+        fun pinsChanged() {
+            running?.notifyChildrenChanged(TAB)
+        }
+
+        private val CALLERS = setOf(
             AndroidPhone.ANDROID_AUTO,
             "com.google.android.googlequicksearchbox",
             "com.google.android.mediasimulator",
@@ -83,15 +95,17 @@ class CarTileService : MediaBrowserService() {
 
 private const val NEW_CHAT = "new"
 private const val CURRENT_CHAT = "current"
+private const val PROJECT = "project:"
 
 /** Android's media controls and the conversation they operate, independent of the browser connection. */
-internal class TileSession(context: Context, private val talk: Talk) {
+internal class TileSession(context: Context, private val talk: Talk, private val options: Options) {
     private val scope = MainScope()
     private val session = MediaSession(context, "TalkToClaude")
     private val connectedAt = SystemClock.elapsedRealtime()
     private var ignoredOnePlay = false
     private val newArt by lazy { context.picture(R.drawable.art_talk, 320) }
     private val currentArt by lazy { context.picture(R.drawable.art_continue, 320) }
+    private val projectArt by lazy { context.picture(R.drawable.art_project, 320) }
     val token: MediaSession.Token get() = session.sessionToken
 
     init {
@@ -107,21 +121,28 @@ internal class TileSession(context: Context, private val talk: Talk) {
     }
 
     private fun show(state: Talk.State) {
+        val project = state.project
+        val (id, art) = when {
+            project != null -> PROJECT + project.id to projectArt
+            state.fresh -> NEW_CHAT to newArt
+            else -> CURRENT_CHAT to currentArt
+        }
         val (title, subtitle, playback) = when (state.phase) {
-            Phase.STARTING -> Triple("Opening Claude", "One moment", PlaybackState.STATE_BUFFERING)
-            Phase.TALKING -> Triple("Talking to Claude", "Press pause to stop", PlaybackState.STATE_PLAYING)
+            Phase.STARTING -> Triple("Opening Claude", project?.name ?: "One moment", PlaybackState.STATE_BUFFERING)
+            Phase.TALKING ->
+                Triple(project?.name ?: "Talking to Claude", "Press pause to stop", PlaybackState.STATE_PLAYING)
             Phase.PROBLEM -> Triple(TITLE, state.detail, PlaybackState.STATE_ERROR)
             Phase.IDLE, Phase.STOPPING ->
                 Triple(TITLE, state.detail.ifEmpty { "Press play to start" }, PlaybackState.STATE_PAUSED)
         }
         session.setMetadata(
             MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, if (state.fresh) NEW_CHAT else CURRENT_CHAT)
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, id)
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
                 .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
-                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, if (state.fresh) newArt else currentArt)
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, -1)
                 .build(),
         )
@@ -134,9 +155,10 @@ internal class TileSession(context: Context, private val talk: Talk) {
 
     private inner class Buttons : MediaSession.Callback() {
         override fun onPlayFromMediaId(id: String, extras: Bundle?) {
-            if (id != NEW_CHAT && id != CURRENT_CHAT) return
-            Report.add("Car: chose $id")
-            talk.start(fresh = id != CURRENT_CHAT)
+            val project = options.pinned.find { PROJECT + it.id == id }
+            if (id != NEW_CHAT && id != CURRENT_CHAT && project == null) return
+            Report.add("Car: chose " + if (project != null) "a pinned project" else id)
+            talk.start(fresh = id != CURRENT_CHAT, project)
         }
 
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {

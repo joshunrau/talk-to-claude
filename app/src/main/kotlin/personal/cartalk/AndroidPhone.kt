@@ -10,6 +10,7 @@ import android.provider.Settings
 import personal.cartalk.core.ClaudeScreen
 import personal.cartalk.core.Opening
 import personal.cartalk.core.Phone
+import personal.cartalk.core.Project
 import personal.cartalk.core.UiNode
 
 /** The phone, with Claude's screen reached through [HelperService]. */
@@ -38,13 +39,14 @@ class AndroidPhone(private val context: Context) : Phone {
         helper?.goBack()
     }
 
-    override fun open(how: Opening): Boolean {
+    override fun open(how: Opening, project: Project?): Boolean {
         val helper = helper ?: return false
         return try {
             // Only the helper may open a screen while this app is in the background.
             helper.startActivity(
                 Intent(context, HandOffActivity::class.java)
                     .setAction(how.name)
+                    .putExtra(HandOffActivity.LINK, project?.link)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
             )
             true
