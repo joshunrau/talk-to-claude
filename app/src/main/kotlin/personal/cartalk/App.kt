@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import personal.cartalk.core.Options
+import personal.cartalk.core.Project
 import personal.cartalk.core.Talk
 
 /** Holds the one conversation that the tile, the setup screen and the helper share. Main thread only. */
@@ -35,4 +36,8 @@ private class SavedOptions(context: Context) : Options {
     override var autoResume: Boolean
         get() = prefs.getBoolean("autoResume", true)
         set(on) = prefs.edit().putBoolean("autoResume", on).apply()
+
+    override var pinned: List<Project>
+        get() = Project.load(prefs.getString("pinned", "").orEmpty())
+        set(projects) = prefs.edit().putString("pinned", Project.save(projects)).apply()
 }

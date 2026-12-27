@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import personal.cartalk.core.Project
 import personal.cartalk.core.SimulatedPhone
 import personal.cartalk.core.Talk
 
@@ -30,7 +31,7 @@ class TileSessionTest {
             phone.talk = Talk(phone, phone, phone, phone, scope, SystemClock::elapsedRealtime) {}
             phone.androidAutoGrabsFirst = false
             phone.openVoice()
-            tile = TileSession(instrumentation.targetContext, phone.talk)
+            tile = TileSession(instrumentation.targetContext, phone.talk, phone)
             controller = MediaController(instrumentation.targetContext, tile.token)
         }
     }
@@ -69,6 +70,16 @@ class TileSessionTest {
         controller.transportControls.playFromMediaId("new", null)
         awaitState(PlaybackState.STATE_BUFFERING)
         controller.transportControls.pause()
+        awaitState(PlaybackState.STATE_PAUSED)
+    }
+
+    @Test fun aPinnedProjectOpensThatProject() {
+        val project = Project("0191a2b3-c4d5-6789-abcd-ef0123456789", "Boat plans")
+        instrumentation.runOnMainSync { phone.pinned = listOf(project) }
+        controller.transportControls.playFromMediaId("project:${project.id}", null)
+        awaitState(PlaybackState.STATE_BUFFERING)
+        assertEquals("project:${project.id}", controller.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID))
+        controller.transportControls.stop()
         awaitState(PlaybackState.STATE_PAUSED)
     }
 

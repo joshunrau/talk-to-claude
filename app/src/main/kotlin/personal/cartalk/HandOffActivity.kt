@@ -76,8 +76,9 @@ class HandOffActivity : Activity() {
 
     private fun openClaude() {
         val current = if (how == Opening.CURRENT_CHAT) packageManager.getLaunchIntentForPackage(CLAUDE) else null
-        val intent = current ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new")).setPackage(CLAUDE)
-        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val link = intent.getStringExtra(LINK) ?: "https://claude.ai/new"
+        val launch = current ?: Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(CLAUDE)
+        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finishWith(true, "opened Claude")
     }
 
@@ -105,7 +106,9 @@ class HandOffActivity : Activity() {
         }
     }
 
-    private companion object {
-        const val LOCKED = "When parked, unlock your phone, then try again"
+    companion object {
+        /** The page to open in Claude instead of a new chat. */
+        const val LINK = "link"
+        private const val LOCKED = "When parked, unlock your phone, then try again"
     }
 }

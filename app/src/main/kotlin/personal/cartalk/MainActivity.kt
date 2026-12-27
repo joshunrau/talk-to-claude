@@ -6,9 +6,11 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -18,6 +20,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import personal.cartalk.core.Project
 import personal.cartalk.core.Talk.Phase
 
 /** Setup checklist, a test button and the problem report. */
@@ -28,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var checks: TextView
     private lateinit var status: TextView
     private lateinit var testButton: Button
+    private lateinit var pins: LinearLayout
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -84,6 +88,37 @@ class MainActivity : Activity() {
         status = text("").also(::addView)
         testButton = button("") { if (talk.busy) talk.stop() else talk.start(fresh = true) }.also(::addView)
 
+        addView(heading("Pinned projects"))
+        addView(
+            text(
+                "Each one gets its own tile on the car's screen and starts voice mode in that project. Projects with " +
+                    "threads carry on in their main chat, others start a new one. Open the project on claude.ai in a " +
+                    "browser and copy the page's address. Type the name exactly as Claude shows it.",
+                14,
+            ),
+        )
+        pins = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
+        showPins()
+        val name = field("Project name", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).also(::addView)
+        val link = field("https://claude.ai/…/project/…", InputType.TYPE_TEXT_VARIATION_URI).also(::addView)
+        addView(
+            button("Pin project") {
+                val project = Project.from(name.text.toString(), link.text.toString())
+                when {
+                    name.text.isBlank() -> name.error = "Type the project's name"
+                    project == null -> link.error = "This isn't a link to a Claude project"
+                    else -> {
+                        val old = app.options.pinned
+                        // Pinning the same project again corrects its name.
+                        val known = old.any { it.id == project.id }
+                        pin(if (known) old.map { if (it.id == project.id) project else it } else old + project)
+                        name.text.clear()
+                        link.text.clear()
+                    }
+                }
+            },
+        )
+
         addView(heading("Options"))
         addView(toggle("Press \"Tap to resume\" for me", app.options.autoResume) { app.options.autoResume = it })
 
@@ -138,6 +173,21 @@ class MainActivity : Activity() {
         testButton.text = if (state.busy) "Stop" else "Talk to Claude"
     }
 
+    private fun pin(projects: List<Project>) {
+        app.options.pinned = projects
+        CarTileService.pinsChanged()
+        showPins()
+    }
+
+    private fun showPins() {
+        pins.removeAllViews()
+        for (project in app.options.pinned) {
+            pins.addView(text(project.name, bold = true))
+            pins.addView(button("Try it") { if (!talk.busy) talk.start(fresh = true, project) })
+            pins.addView(button("Unpin") { pin(app.options.pinned.filter { it.id != project.id }) })
+        }
+    }
+
     private fun share() {
         fun version(name: String) = app.phone.versionOf(name) ?: "not found"
         val report = """
@@ -170,6 +220,13 @@ class MainActivity : Activity() {
         minHeight = dp(52)
         gravity = Gravity.CENTER
         setOnClickListener { onClick() }
+    }
+
+    private fun field(hint: String, type: Int) = EditText(this).apply {
+        this.hint = hint
+        inputType = InputType.TYPE_CLASS_TEXT or type
+        textSize = 16f
+        minHeight = dp(52)
     }
 
     private fun toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) = Switch(this).apply {
